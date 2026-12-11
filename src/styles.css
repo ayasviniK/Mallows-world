@@ -323,6 +323,62 @@ kbd {
 }
 .chase-hint { flex-basis: 100%; text-align: center; font-size: 12px; opacity: .8; }
 
+/* ---------- closet ---------- */
+.closet { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: start; }
+.closet-left { display: grid; gap: 8px; justify-items: center; position: sticky; top: 0; }
+.preview { display: grid; gap: 6px; justify-items: center; }
+.preview canvas { border: 3px solid var(--ink-deep); border-radius: 12px; width: 220px; height: auto; }
+.poses { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+.poses button, .tabs button {
+  cursor: pointer; font-family: var(--pixel); font-size: 12px; padding: 2px 8px; border-radius: 999px;
+  background: var(--cream); border: 2px solid rgba(59, 47, 47, .3);
+}
+.poses button.on, .tabs button.on { background: var(--ink-deep); color: var(--gold); border-color: var(--ink-deep); }
+.closet-note { margin: 0; max-width: 220px; text-align: center; font-size: 12px; opacity: .8; }
+.closet .coins-tag { margin-left: 0; }
+.closet-right { display: grid; gap: 10px; min-width: 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+.tabs button { font-size: 14px; padding: 4px 12px; }
+.wears { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+.wear {
+  display: grid; justify-items: center; gap: 2px; padding: 6px 4px; cursor: pointer;
+  background: var(--cream); color: var(--ink); border: 3px solid var(--ink-deep); border-radius: 10px;
+  box-shadow: 0 3px 0 var(--ink-deep); transition: transform .08s;
+}
+.wear:hover { transform: translateY(-2px); background: #fff; }
+.wear .icon { background: #efe1d1; border-radius: 8px; }
+.wear.worn { background: #e6f3dc; border-color: #4f8060; }
+.wear.trying { background: #fff2f5; border-color: var(--pink); }
+.wear.locked .icon { filter: grayscale(.8) brightness(.9); }
+.wear-name { font-family: var(--pixel); font-size: 13px; text-align: center; line-height: 1.1; }
+.wear-state {
+  display: inline-flex; align-items: center; gap: 3px; font-family: var(--num); font-weight: 800; font-size: 12px;
+  padding: 0 7px; border-radius: 999px; background: #efe1d1;
+}
+.wear.worn .wear-state { background: #4f8060; color: var(--cream); }
+.wear-state .icon { width: 10px; height: 10px; background: none; }
+.buy-bar {
+  position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; border-radius: 10px; background: var(--ink-deep); color: var(--cream); font-size: 13px;
+}
+.buy-bar span { flex: 1; font-family: var(--pixel); }
+.buy-bar button {
+  cursor: pointer; padding: 4px 12px; border-radius: 8px; font-family: var(--pixel);
+  background: var(--cream); color: var(--ink); border: 2px solid var(--cream);
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.buy-bar .buy { background: var(--gold); border-color: var(--gold); }
+.buy-bar .buy:disabled { opacity: .5; cursor: default; }
+.buy-bar .icon { width: 10px; height: 10px; }
+@media (max-width: 640px) {
+  .closet { grid-template-columns: 1fr; }
+  .closet-left { position: static; grid-template-columns: auto 1fr; align-items: center; justify-items: start; }
+  .preview canvas { width: 132px; }
+  .closet-left .coins-tag { grid-column: 2; }
+  .closet-note { text-align: left; }
+  .wears { grid-template-columns: repeat(3, 1fr); }
+}
+
 /* ---------- smaller screens ---------- */
 @media (max-width: 1000px) {
   .dock-main small, .dock-main kbd { display: none; }

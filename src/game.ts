@@ -3,6 +3,7 @@ import type { AnimName, FaceName, Mark } from './sprites'
 import { MOOD_MARK } from './sprites'
 import { FLOOR_Y, PLAY_X, ROOM_W, SPOTS, WALL_BOTTOM } from './room'
 import { CATNIP_COOLDOWN, CHASE_MAX_COINS, CHASE_TIME, STARTER_TOYS, isToyId, toyById, type Toy, type ToyId } from './toys'
+import { SLOTS, WEARS, wearById, type Outfit, type Slot } from './outfits'
 import { MEAL_BONUS, TREATS_PER_DAY, foodById, isFoodId, mealtimeNow, type Food, type FoodId, type Pref } from './foods'
 
 export type Stats = { hunger: number; energy: number; happiness: number; clean: number } // 0-100, higher is better
@@ -38,6 +39,8 @@ export type Game = {
   lastMeals: FoodId[] // the most recent meals, newest last (Mallow likes variety)
   mealClaimed: string // which breakfast/dinner bonus was already paid
   owned: ToyId[]
+  wardrobe: string[] // clothes bought
+  outfit: Outfit // what Mallow is wearing
   catnipAt: number // real time of the last catnip (ms)
   chase?: Chase // a laser or feather round in progress
   mouse?: { x: number; tx: number; rounds: number } // the toy mouse while Mallow plays with it
@@ -105,6 +108,8 @@ export function newGame(): Game {
     lastMeals: [],
     mealClaimed: '',
     owned: [...STARTER_TOYS],
+    wardrobe: [],
+    outfit: {},
     catnipAt: 0,
     litter: 0,
     coins: 30,
@@ -130,6 +135,8 @@ function reward(g: Game, coins: number, xp: number) {
     g.level++
     g.coins += 10
     g.events.push({ kind: 'level', coins: 10, xp: 0, level: g.level })
+    for (const w of WEARS)
+      if (w.level === g.level) g.events.push({ kind: 'note', coins: 0, xp: 0, text: `Unlocked in the closet: ${w.name}!` })
   }
 }
 
@@ -167,6 +174,8 @@ type Save = {
   mealClaimed?: string
   owned?: ToyId[]
   catnipAt?: number
+  wardrobe?: string[]
+  outfit?: Outfit
   savedAt: number
   asleep: boolean
 }
@@ -175,7 +184,8 @@ export function save(g: Game) {
   const s: Save = {
     v: 2, stats: g.stats, coins: g.coins, xp: g.xp, level: g.level, litter: g.litter,
     lastDaily: g.lastDaily, bowl: g.bowl, tasted: g.tasted, treats: g.treats, lastMeals: g.lastMeals,
-    mealClaimed: g.mealClaimed, owned: g.owned, catnipAt: g.catnipAt, savedAt: Date.now(), asleep: g.cat.mode === 'sleep',
+    mealClaimed: g.mealClaimed, owned: g.owned, catnipAt: g.catnipAt,
+    wardrobe: g.wardrobe, outfit: g.outfit, savedAt: Date.now(), asleep: g.cat.mode === 'sleep',
   }
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(s))
@@ -219,6 +229,13 @@ export function load(): Game {
     g.mealClaimed = typeof s.mealClaimed === 'string' ? s.mealClaimed : ''
     if (Array.isArray(s.owned)) g.owned = [...new Set([...STARTER_TOYS, ...s.owned.filter(isToyId)])]
     g.catnipAt = num(s.catnipAt, 0)
+    if (Array.isArray(s.wardrobe)) g.wardrobe = s.wardrobe.filter((id): id is string => typeof id === 'string' && !!wearById(id))
+    const o = s.outfit as Record<string, unknown> | undefined
+    if (o && typeof o === 'object')
+      for (const { id: slot } of SLOTS) {
+        const w = typeof o[slot] === 'string' ? wearById(o[slot] as string) : undefined
+        if (w && w.slot === slot) g.outfit[slot] = w.id
+      }
     // Catch up on time away, gently.
     const savedAt = num(s.savedAt, Date.now())
     const away = Math.min(Math.max(0, (Date.now() - savedAt) / 1000), OFFLINE_CAP)
@@ -440,7 +457,10 @@ export function tick(g: Game, dt: number) {
         goTo(g, c.x + rand(-range, range), undefined, zoomies)
       } else if (g.time >= c.nextQuirk) {
         // little idle personality moments when content
-        if (s.hunger >= LOW && s.energy >= LOW) {
+        if (g.outfit.hat && Math.random() < 0.2) {
+          flash(g, 'grumpy', 2)
+          say(g, 'Mallow tries to shake the hat off… then decides it is fine.')
+        } else if (s.hunger >= LOW && s.energy >= LOW) {
           if (Math.random() < 0.5) flash(g, 'curious', 2.5, 'question')
           else flash(g, 'blep', 2.5)
         }
@@ -669,6 +689,44 @@ export function aim(g: Game, x: number | null, y = 0) {
   ch.has = true
   ch.x = x
   ch.y = ch.kind === 'wand' ? Math.min(y, FLOOR_Y) : y
+}
+
+// ---- wardrobe
+/** Coats unlock with bond level; everything else is bought once. */
+export function hasWear(g: Game, id: string) {
+  const w = wearById(id)
+  if (!w) return false
+  if (w.slot === 'coat') return g.level >= (w.level ?? 1)
+  return g.wardrobe.includes(id)
+}
+
+/** Why this item can't be bought right now, or null if it can. */
+export function cantBuyWear(g: Game, id: string): string | null {
+  const w = wearById(id)!
+  if (hasWear(g, id)) return null
+  if (w.level && g.level < w.level) return `Unlocks at bond level ${w.level}`
+  if (g.coins < w.price) return 'Not enough coins'
+  return null
+}
+
+export function buyWear(g: Game, id: string): boolean {
+  const w = wearById(id)
+  if (!w || hasWear(g, id) || cantBuyWear(g, id)) return false
+  g.coins -= w.price
+  g.wardrobe = [...g.wardrobe, id]
+  wear(g, w.slot, id)
+  return true
+}
+
+/** Put an item on (or take the slot off with undefined). */
+export function wear(g: Game, slot: Slot, id: string | undefined) {
+  if (id !== undefined && !hasWear(g, id)) return
+  g.outfit = { ...g.outfit, [slot]: id }
+  if (id === undefined) delete g.outfit[slot]
+  if (id && g.cat.mode === 'idle') {
+    // new clothes get a good look
+    flash(g, slot === 'coat' ? 'excited' : 'curious', 2, slot === 'coat' ? 'sparkle' : 'question')
+  }
 }
 
 // ---- kitchen

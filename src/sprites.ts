@@ -6,7 +6,7 @@ export type Sprite = { w: number; h: number; px: Uint8Array }
 const KEEP = 255
 
 /** Char grid -> palette indices. `top` re-adds blank rows that were trimmed off the top of the grid. */
-function parse(rows: string[], top = 0): Sprite {
+export function parse(rows: string[], top = 0): Sprite {
   const w = rows[0].length
   const h = rows.length + top
   const px = new Uint8Array(w * h)
@@ -23,7 +23,7 @@ function parse(rows: string[], top = 0): Sprite {
 
 const mirror = (rows: string[]) => rows.map((r) => [...r].reverse().join(''))
 
-function stamp(target: Sprite, s: Sprite, ox: number, oy: number) {
+export function stamp(target: Sprite, s: Sprite, ox: number, oy: number) {
   for (let y = 0; y < s.h; y++)
     for (let x = 0; x < s.w; x++) {
       const v = s.px[y * s.w + x]
@@ -405,7 +405,7 @@ const FACES: Record<FaceName, Face> = {
 // Faces whose eyes are already closed don't blink.
 const NO_BLINK: FaceName[] = ['happy', 'sleepy', 'chomp', 'content']
 
-function headWith(face: FaceName, blink: boolean): Sprite {
+export function headWith(face: FaceName, blink: boolean): Sprite {
   const f = FACES[face]
   const s: Sprite = { w: HEAD.w, h: HEAD.h, px: HEAD.px.slice() }
   const closed = blink && !NO_BLINK.includes(face)
@@ -418,7 +418,7 @@ function headWith(face: FaceName, blink: boolean): Sprite {
 }
 
 // ============================================================================ animations
-type Frame = { body: Sprite; hx: number; hy: number; headOnTop?: boolean; blink?: boolean; dx?: number } // dx shakes the whole frame
+export type Frame = { body: Sprite; hx: number; hy: number; headOnTop?: boolean; blink?: boolean; dx?: number } // dx shakes the whole frame
 type Anim = { fps: number; frames: Frame[]; face?: FaceName; mark?: Mark }
 
 export type AnimName = 'idle' | 'walk' | 'run' | 'jump' | 'sleep' | 'eat' | 'play' | 'hurt' | 'purr' | 'hiss'
@@ -456,6 +456,13 @@ export const ANIMS: Record<AnimName, Anim> = {
   // hissing: puffed up and shaking
   hiss: { fps: 14, face: 'hiss', mark: 'anger', frames: [sit(1), { ...sit(1), dx: 1 }, { ...sit(1), dx: -1 }, { ...sit(1), dx: 1 }] },
 }
+
+/** Which way each body faces, so clothes know where the torso is. */
+export const BODY_KIND = new Map<Sprite, 'sit' | 'side' | 'sleep'>([
+  ...[SIT, PLAY_UP, PLAY_SWIPE, PLAY_TAP].map((b) => [b, 'sit'] as const),
+  ...[WALK_A, WALK_PASS, WALK_B, RUN_REACH, RUN_GATHER, CROUCH].map((b) => [b, 'side'] as const),
+  ...[SLEEP_A, SLEEP_B].map((b) => [b, 'sleep'] as const),
+])
 
 const frameCache = new Map<string, Sprite>()
 

@@ -1,5 +1,6 @@
 // Draws one frame of the room with Mallow in it, and answers "did that tap hit the cat?".
-import { FEATHER, LASER_DOT, LITTER_DOOR, LITTER_EYES, MARKS, STINK, STINK_LIGHT, animFps, animMark, frameSprite, headPos } from './sprites'
+import { FEATHER, LASER_DOT, LITTER_DOOR, LITTER_EYES, MARKS, STINK, STINK_LIGHT, animFps, animMark, headPos } from './sprites'
+import { PAD, catFrame } from './outfits'
 import { drawSprite } from './render'
 import { ROOM } from './palette'
 import {
@@ -8,7 +9,7 @@ import {
 import { FLOOR_Y, ROOM_W, inLitterBox, view, type Game } from './game'
 
 const FW = 44
-const FH = 32
+const FH = 32 + PAD // frames have headroom for hats
 const SLEEP_LIFT = 2 // sleeping Mallow sinks into the cushion
 
 export { ROOM_W, ROOM_H }
@@ -77,7 +78,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
   }
 
   // inside the litter box Mallow is hidden; only the eyes show
-  if (!inBox) drawSprite(ctx, frameSprite(v.anim, i, v.face), left * S, top * S, S, v.flip)
+  if (!inBox) drawSprite(ctx, catFrame(v.anim, i, v.face, g.outfit), left * S, top * S, S, v.flip)
 
   // in front of the cat
   if (asleep) drawSprite(ctx, BED_FRONT, bed.x * S, bed.y * S, S)
@@ -94,6 +95,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
   if (markName && !inBox) {
     const m = MARKS[markName]
     const h = headPos(v.anim, i)
+    h.y += PAD - (g.outfit.hat ? 6 : 0) // float above a hat, too
     const mx = Math.min(h.x + 30, FW - 4)
     const bob = Math.floor(g.time * 2) % 2
     const x = v.flip ? FW - mx - m.w : mx
@@ -125,6 +127,7 @@ export function bubbleAnchor(g: Game) {
   if (inLitterBox(g)) return { x: litterPos().x + LITTER.w / 2, y: litterPos().y - 2 }
   const { v, top } = catBox(g)
   const h = headPos(v.anim, frameIndex(v))
+  h.y += PAD - (g.outfit.hat ? 6 : 0)
   return { x: v.x, y: top + h.y - 2 }
 }
 
@@ -132,7 +135,7 @@ export function bubbleAnchor(g: Game) {
 export function hitsCat(g: Game, lx: number, ly: number) {
   if (inLitterBox(g) || g.chase) return false // privacy, or the pointer is busy being a toy
   const { v, left, top } = catBox(g)
-  const s = frameSprite(v.anim, frameIndex(v), v.face)
+  const s = catFrame(v.anim, frameIndex(v), v.face, g.outfit)
   for (let dy = -1; dy <= 1; dy++)
     for (let dx = -1; dx <= 1; dx++) {
       let x = Math.floor(lx - left) + dx
