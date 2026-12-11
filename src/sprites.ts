@@ -5,16 +5,17 @@ export type Sprite = { w: number; h: number; px: Uint8Array }
 // '_' in a stamp means "leave the pixel underneath alone".
 const KEEP = 255
 
-function parse(rows: string[]): Sprite {
-  const h = rows.length
+/** Char grid -> palette indices. `top` re-adds blank rows that were trimmed off the top of the grid. */
+function parse(rows: string[], top = 0): Sprite {
   const w = rows[0].length
+  const h = rows.length + top
   const px = new Uint8Array(w * h)
   rows.forEach((row, y) => {
     if (row.length !== w) throw new Error(`sprite row ${y} is ${row.length} wide, expected ${w}`)
     for (let x = 0; x < w; x++) {
       const i = row[x] === '_' ? KEEP : KEY[row[x]]
       if (i === undefined) throw new Error(`unknown sprite char "${row[x]}"`)
-      px[y * w + x] = i
+      px[(y + top) * w + x] = i
     }
   })
   return { w, h, px }
@@ -26,53 +27,352 @@ function stamp(target: Sprite, s: Sprite, ox: number, oy: number) {
   for (let y = 0; y < s.h; y++)
     for (let x = 0; x < s.w; x++) {
       const v = s.px[y * s.w + x]
-      if (v !== KEEP) target.px[(oy + y) * target.w + ox + x] = v
+      const ty = oy + y
+      const tx = ox + x
+      if (v !== KEEP && v !== 0 && tx >= 0 && ty >= 0 && tx < target.w && ty < target.h) target.px[ty * target.w + tx] = v
     }
 }
 
-// 38x32, sitting, facing forward. Face left blank: expressions stamp eyes + mouth on.
-export const BODY_SIT = parse([
-  '......................................',
-  '........oo....................oo......',
-  '.......oDDo.........oo.......oDDo.....',
-  '.......oDpDo.......oDo......oDpDo.....',
-  '......oDppDDo.....oDDo.....oDDppDo....',
-  '......oDpppDDooooooDDooooooDDpppDo....',
-  '......oDppDDDMMDDDDDDDDDDDDDDDppDo....',
-  '.....oDDDpDDMDDDDDDDDDDDDDDDDDpDDDo...',
-  '.....oDDDDDDDDDDDDDDDDDDDDDDDDDDDDo...',
-  '....oDDDDDDDDDDDDDDDCCDDDDDDDDDDDDDo..',
-  '....oDDDDDDDDDDDDDCDCCCCDDDDDDDDDDDo..',
-  '....oDDDDDDDDDDDDCCCCCCDDDDDDDDDDDDo..',
-  '....oDDDDDDDDDDDDCCCCCCCCCCCCCCCCCco..',
-  '....oMDDDDCCCCCCCCCCCCCCCCCCCCCCCCco..',
-  '....ocCCCCCCCCCCCCCCCCCCCCCCCCCCCCco..',
-  '.oo.ocCbbCCCCCCCCCCCCCCCCCCCCCbbCCco..',
-  'oCCoocCbbCCCCCCCCCCCCCCCCCCCCCbbCCco..',
-  'oCLoocCCCCCCCCCCCCCCCCCCCCCCCCCCCCco..',
-  'oLMD.ocCCCCCCCCCCCCCCCCCCCCCCCCCCco...',
-  'oMDDo.oocCCCCCCCooCCCCooCCCCCCCcoo....',
-  'oDDDDo..okkkkkkoKKooooKKokkkkkko......',
-  '.oDDDDDo.oDDCCCCooCooCooCCCCDDo.......',
-  'oDDDDDDDDoDDDCCCCCossoCCCCCDDDo.......',
-  'oMDDDDDDDoDDDCCCCCowsoCCCCCDDDo.......',
-  'oDDDDDDDDoDDDDCCCCCooCCCCCDDDDo.......',
-  '.oDDDDDDDoDDDDDCCCCCCCCCCDDDDDo.......',
-  '.oDDDDDDDoDDDDDoCCCCCCCCoDDDDDo.......',
-  '..oDDDDDDoDDDDDoCCCccCCCoDDDDDo.......',
-  '...oDDDDDoDDDDDoCCCooCCCoDDDDDo.......',
-  '....ooooooMDDDoCCCCooCCCCoDDDMo.......',
-  '..........ooooooCcCCooCCcCoooo........',
-  '...............oooooooooo.............',
-])
+// ============================================================================ grids
+// Bodies are 44x32 frames; the head is placed on top (or under, for sitting poses
+// where the collar should overlap the chin).
 
-// ---- face parts. Eyes sit at x=11 (left) and x=23 (right); mouth at x=17, y=16 (its first row is the nose).
-const EYE_OPEN = ['_eeee_', 'ewwree', 'ewrrre', 'errrre', 'eRRRwe', '_eeee_'] // y=11
-const EYE_WIDE = ['_eeee_', 'ewwree', 'ewwrre', 'errrre', 'errrre', 'eRRRwe', '_eeee_'] // y=10
-const EYE_SPARKLE = ['_eeee_', 'ewwrwe', 'ewwrre', 'errrre', 'errrwe', 'eRwRRe', '_eeee_'] // y=10
-const EYE_ARC = ['______', '______', '__oo__', '_o__o_', 'o____o', '______'] // closed ^, y=11
-const EYE_SHUT = ['______', '______', '______', 'o____o', '_oooo_', '______'] // closed u, y=11
-const EYE_GRUMPY = ['______', 'oo____', '__ooo_', 'eeeeee', 'errrre', 'eRRwRe', '_eeee_'] // y=10
+// 32x20 front-facing head, face left blank. Faces are stamped on (see FACES).
+const HEAD = parse([
+  '....oo....................oo....',
+  '...oDDo.........oo.......oDDo...',
+  '...oDpDo.......oDo......oDpDo...',
+  '..oDppDDo.....oDDo.....oDDppDo..',
+  '..oDpppDDooooooDDooooooDDpppDo..',
+  '..oDppDDDMMDDDDDDDDDDDDDDDppDo..',
+  '.oDDDpDDMDDDDDDDDDDDDDDDDDpDDDo.',
+  '.oDDDDDDDDDDDDDDDDDDDDDDDDDDDDo.',
+  'oDDDDDDDDDDDDDDDCCDDDDDDDDDDDDDo',
+  'oDDDDDDDDDDDDDCDCCCCDDDDDDDDDDDo',
+  'oDDDDDDDDDDDDCCCCCCDDDDDDDDDDDDo',
+  'oDDDDDDDDDDDDCCCCCCCCCCCCCCCCCco',
+  'oMDDDDCCCCCCCCCCCCCCCCCCCCCCCCco',
+  'ocCCCCCCCCCCCCCCCCCCCCCCCCCCCCco',
+  'ocCbbCCCCCCCCCCCCCCCCCCCCCbbCCco',
+  'ocCbbCCCCCCCCCCCCCCCCCCCCCbbCCco',
+  'ocCCCCCCCCCCCCCCCCCCCCCCCCCCCCco',
+  '.ocCCCCCCCCCCCCCCCCCCCCCCCCCCco.',
+  '..oocCCCCCCCCCCCCCCCCCCCCCCcoo..',
+  '..oooooooooooooooooooooooooooo..',
+], 0)
+
+const SIT = parse([
+  '....oo......................................',
+  '...oCCo.....................................',
+  '...oCLo.....................................',
+  '...oLMD.....................................',
+  '...oMDDo...........oo....oo.................',
+  '...oDDDDo..okkkkkkoKKooooKKokkkkkko.........',
+  '....oDDDDDo.oDDCCCCooCooCooCCCCDDo..........',
+  '...oDDDDDDDDoDDDCCCCCossoCCCCCDDDo..........',
+  '...oMDDDDDDDoDDDCCCCCowsoCCCCCDDDo..........',
+  '...oDDDDDDDDoDDDDCCCCCooCCCCCDDDDo..........',
+  '....oDDDDDDDoDDDDDCCCCCCCCCCDDDDDo..........',
+  '....oDDDDDDDoDDDDDoCCCCCCCCoDDDDDo..........',
+  '.....oDDDDDDoDDDDDoCCCccCCCoDDDDDo..........',
+  '......oDDDDDoDDDDDoCCCooCCCoDDDDDo..........',
+  '.......ooooooMDDDoCCCCooCCCCoDDDMo..........',
+  '.............ooooooCcCCooCCcCoooo...........',
+  '..................oooooooooo................',
+], 15)
+
+const PLAY_UP = parse([
+  '.................................ooo........',
+  '................................ocCco.......',
+  '....oo.........................oCCCCCo......',
+  '...oCCo........................oCCCCCo......',
+  '...oCLo.......................oCCCCCCo......',
+  '...oLMD......................oCCCCCCo.......',
+  '...oMDDo...........oo....oo.oCCCCCoo........',
+  '...oDDDDo..okkkkkkoKKooooKKooCCCCoo.........',
+  '....oDDDDDo.oDDCCCCooCooCoooCCCCoo..........',
+  '...oDDDDDDDDoDDDCCCCCossoCoCCCCCoo..........',
+  '...oMDDDDDDDoDDDCCCCCowsooCCCCCoDo..........',
+  '...oDDDDDDDDoDDDDCCCCCooCoCCCCoDDo..........',
+  '....oDDDDDDDoDDDDDCCCCCCCoCCCoDDDo..........',
+  '....oDDDDDDDoDDDDDoCCCCCCCoooDDDDo..........',
+  '.....oDDDDDDoDDDDDoCCCcCCCCoDDDDDo..........',
+  '......oDDDDDoDDDDDoCCCoCCCCoDDDDDo..........',
+  '.......ooooooMDDDoCCCCoooooooDDDMo..........',
+  '.............ooooooCcCCo.....oooo...........',
+  '..................oooooo....................',
+], 13)
+
+const PLAY_SWIPE = parse([
+  '....oo......................................',
+  '...oCCo.....................................',
+  '...oCLo.....................................',
+  '...oLMD.............................ooo.....',
+  '...oMDDo...........oo....oo........oCCCo....',
+  '...oDDDDo..okkkkkkoKKooooKKokkkooooCCCCco...',
+  '....oDDDDDo.oDDCCCCooCooCooCoooCCCCCCCCCo...',
+  '...oDDDDDDDDoDDDCCCCCossoCooCCCCCCCCCCCco...',
+  '...oMDDDDDDDoDDDCCCCCowsooCCCCCCCCCCCCCo....',
+  '...oDDDDDDDDoDDDDCCCCCooCoCCCCCCCoooooo.....',
+  '....oDDDDDDDoDDDDDCCCCCCCoCCCCoooo..........',
+  '....oDDDDDDDoDDDDDoCCCCCCCooooDDDo..........',
+  '.....oDDDDDDoDDDDDoCCCcCCCCoDDDDDo..........',
+  '......oDDDDDoDDDDDoCCCoCCCCoDDDDDo..........',
+  '.......ooooooMDDDoCCCCoooooooDDDMo..........',
+  '.............ooooooCcCCo.....oooo...........',
+  '..................oooooo....................',
+], 15)
+
+const PLAY_TAP = parse([
+  '....oo......................................',
+  '...oCCo.....................................',
+  '...oCLo.....................................',
+  '...oLMD.....................................',
+  '...oMDDo...........oo....oo.................',
+  '...oDDDDo..okkkkkkoKKooooKKokkkkkko.........',
+  '....oDDDDDo.oDDCCCCooCooCooCCCCDDo..........',
+  '...oDDDDDDDDoDDDCCCCCossoCooooDDDo..........',
+  '...oMDDDDDDDoDDDCCCCCowsooCCCCooDo..........',
+  '...oDDDDDDDDoDDDDCCCCCooCoCCCCCCoooo........',
+  '....oDDDDDDDoDDDDDCCCCCCCoCCCCCCCCCCo.......',
+  '....oDDDDDDDoDDDDDoCCCCCCCooCCCCCCCCCo......',
+  '.....oDDDDDDoDDDDDoCCCcCCCCoooCCCCCCCo......',
+  '......oDDDDDoDDDDDoCCCoCCCCoDDooCCCCCo......',
+  '.......ooooooMDDDoCCCCoooooooDDDocCco.......',
+  '.............ooooooCcCCo.....ooooooo........',
+  '..................oooooo....................',
+], 15)
+
+const WALK_A = parse([
+  '...ooo......................................',
+  '..oCCCo.....................................',
+  '.oCCCCo.....................................',
+  '.oCCCCo.....................................',
+  'oLCCCo......................................',
+  'oLLLo.......................................',
+  'oLLLo.......................................',
+  'oDDDo.......................................',
+  'oDDDo.......................................',
+  'oDDDo.......................................',
+  'oDDDDo..........ooooooooo...................',
+  '.oDDDo...oooooooDDDDDDDDDooooooo............',
+  '.oDDDDoooDDDDDDDDDDDDDDDDDDDDDDDooo.........',
+  '..oDooDDDDDDDDDDDDDDDDDDDDDDDDDDDDDoo.......',
+  '..ooDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCo......',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '...oDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCo......',
+  '....ooCCCCCoooCCCCCCCCCCCCCCCCCCCoooo.......',
+  '......oooCoDDDoCCCCCCCCCCCCCCCCCoCCCo.......',
+  '.......oDooDDDooCCCCCCCCCooooooooCCCo.......',
+  '.......oDoDDDo..ooooooooo..occco.oCCCo......',
+  '.......ooDDDo..............occco..oCCCo.....',
+  '........oDDDo.............occco...oCCCo.....',
+  '........oCCCo.............occco...oCCCo.....',
+  '.......oCCCoo.............occco....oCCCo....',
+  '........oooo...............ooo......ooo.....',
+], 4)
+
+const WALK_PASS = parse([
+  '...ooo......................................',
+  '..oCCCo.....................................',
+  '.oCCCCo.....................................',
+  '.oCCCCo.....................................',
+  'oLCCCo......................................',
+  'oLLLo.......................................',
+  'oLLLo.......................................',
+  'oDDDo.......................................',
+  'oDDDo.......................................',
+  'oDDDo.......................................',
+  'oDDDDo..........ooooooooo...................',
+  '.oDDDo...oooooooDDDDDDDDDooooooo............',
+  '.oDDDDoooDDDDDDDDDDDDDDDDDDDDDDDooo.........',
+  '..oDooDDDDDDDDDDDDDDDDDDDDDDDDDDDDDoo.......',
+  '..ooDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCo......',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '...oDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCo......',
+  '....ooCCCCCoooCCCCCCCCCCCCCCCCCCCoooo.......',
+  '......oooCoDDDoCCCCCCCCCCCCCCCCCoCCCo.......',
+  '......oDDooDDDooCCCCCCCCCooooooooCCCo.......',
+  '......oDDDoDDDo.ooooooooo...occcoCCCo.......',
+  '......oDDDoDDDo.............occcoCCCo.......',
+  '......occcoCCCo.............occcoCCCo.......',
+  '......occcoCCCo.............occcoCCCo.......',
+  '.......ooo.ooo...............ooo.ooo........',
+], 5)
+
+const WALK_B = parse([
+  '...ooo......................................',
+  '..oCCCo.....................................',
+  '.oCCCCo.....................................',
+  '.oCCCCo.....................................',
+  'oLCCCo......................................',
+  'oLLLo.......................................',
+  'oLLLo.......................................',
+  'oDDDo.......................................',
+  'oDDDo.......................................',
+  'oDDDo.......................................',
+  'oDDDDo..........ooooooooo...................',
+  '.oDDDo...oooooooDDDDDDDDDooooooo............',
+  '.oDDDDoooDDDDDDDDDDDDDDDDDDDDDDDooo.........',
+  '..oDooDDDDDDDDDDDDDDDDDDDDDDDDDDDDDoo.......',
+  '..ooDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCo......',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '...oDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCo......',
+  '....ooCCCCCoooCCCCCCCCCCCCCCCCCCCoooo.......',
+  '......oooCoDDDoCCCCCCCCCCCCCCCCCoCCCo.......',
+  '.....oDDDooDDDooCCCCCCCCCooooooooCCCo.......',
+  '.....oDDDo.oDDDoooooooooo.....ooCCCo........',
+  '.....oDDDo..oDDDo.............ooCCCo........',
+  '....oDDDo...oDDDo.............ooCCCo........',
+  '....occco...oCCCo.............oCCCoo........',
+  '....occco....oCCCo............oCCCoo........',
+  '.....ooo......ooo..............oooo.........',
+], 4)
+
+const RUN_REACH = parse([
+  '...ooo......................................',
+  '..oCCCo.....................................',
+  '.oCCCCo.....................................',
+  '.oCCCCo.....................................',
+  'oLCCCo......................................',
+  'oLLLo.......................................',
+  'oLLLo.......................................',
+  'oDDDo.......................................',
+  'oDDDo.......................................',
+  'oDDDo.......................................',
+  'oDDDDo..........ooooooooo...................',
+  '.oDDDo...oooooooDDDDDDDDDooooooo............',
+  '.oDDDDoooDDDDDDDDDDDDDDDDDDDDDDDooo.........',
+  '..oDooDDDDDDDDDDDDDDDDDDDDDDDDDDDDDoo.......',
+  '..ooDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCo......',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '...oDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCo......',
+  '....ooCCCCCoooCCCCCCCCCCCCCCCCCCCoooo.......',
+  '.....ooooCoDDDoCCCCCCCCCCCCCCCCCoCCCo.......',
+  '.....oDDDoDDDoooCCCCCCCCCooooooocoCCCo......',
+  '....oDDDooDDDo..ooooooooo.....occoCCCo......',
+  '....oDDDoDDDo..................occoCCCo.....',
+  '...oDDDoDDDo...................occoCCCo.....',
+  '...oDDoDDDo.....................occoCCCo....',
+  '..occcoCCCo.....................occoCCCo....',
+  '..occoCCCo.......................occoCCCo...',
+  '...oooooo.........................oooooo....',
+], 3)
+
+const RUN_GATHER = parse([
+  '...ooo......................................',
+  '..oCCCo.....................................',
+  '.oCCCCo.....................................',
+  '.oCCCCo.....................................',
+  'oLCCCo......................................',
+  'oLLLo.......................................',
+  'oLLLo.......................................',
+  'oDDDo.......................................',
+  'oDDDo.......................................',
+  'oDDDo.......................................',
+  'oDDDDo..........ooooooooo...................',
+  '.oDDDo...oooooooDDDDDDDDDooooooo............',
+  '.oDDDDoooDDDDDDDDDDDDDDDDDDDDDDDooo.........',
+  '..oDooDDDDDDDDDDDDDDDDDDDDDDDDDDDDDoo.......',
+  '..ooDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCo......',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '...oDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCo......',
+  '....ooCCCCCoooCCCCCCCCCCCCCCCCCCCoooo.......',
+  '......oooCoDDDoCCCCCCCCCCCCCCCCCoCCCo.......',
+  '.......oDoooDDDoCCCCCCCCCooooooooCCCo.......',
+  '.......oDDDoDDDoooooooooo..occcooCCCo.......',
+  '.......oDDDooDDDo..........occcoCCCo........',
+  '........occcoCCCo.........occcooCCCo........',
+  '........occcooCCCo........occcooCCCo........',
+  '.........ooo..ooo..........ooo..ooo.........',
+], 5)
+
+const CROUCH = parse([
+  '...ooo......................................',
+  '..oCCCo.....................................',
+  '.oCCCCo.....................................',
+  '.oCCCCo.....................................',
+  'oLCCCo......................................',
+  'oLLLo.......................................',
+  'oLLLo.......................................',
+  'oDDDo.......................................',
+  'oDDDo.......................................',
+  'oDDDo.......................................',
+  'oDDDDo..........ooooooooo...................',
+  '.oDDDo...oooooooDDDDDDDDDooooooo............',
+  '.oDDDDoooDDDDDDDDDDDDDDDDDDDDDDDooo.........',
+  '..oDooDDDDDDDDDDDDDDDDDDDDDDDDDDDDDoo.......',
+  '..ooDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCo......',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCo.....',
+  '...oDDDDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCo......',
+  '....ooCCCCCoooCCCCCCCCCCCCCCCCCCCoooo.......',
+  '......oooCoDDDoCCCCCCCCCCCCCCCCCoCCCo.......',
+  '.......oDoooDDDoCCCCCCCCCooooooooCCCo.......',
+  '........occcoCCCooooooooo..occcooCCCo.......',
+  '........occcooCCCo.........occcooCCCo.......',
+  '.........ooo..ooo...........ooo..ooo........',
+], 7)
+
+const SLEEP_A = parse([
+  '.................o..........................',
+  '.........ooooooooDoooooooo..................',
+  '......oooMMMMMMMMDDDDDDDDDooo...............',
+  '....ooMMMMMMMMMMMDDDDDDDDDDDDoo.............',
+  '...oDDDDDDDDDDDDDDDDDDDDDDDDDDDo............',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDDo...........',
+  '.oDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDo..........',
+  '.oDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDo..........',
+  'oDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDo.........',
+  '.oDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDo..........',
+  '.oDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDo..........',
+  '..oCCCCCCCCCCCCCCCCCCCCCCCCCCCCCo...........',
+  '...ooooooooooooooooooooooooCCCCo............',
+  '...oDDDDDDDDDDDDDDDDDDDCCCCoCoo.............',
+  '...oDDDDDDDDDDDDDDDDDDDCCCCoo...............',
+  '....ooooooooooooooooooooooo.................',
+], 16)
+
+const SLEEP_B = parse([
+  '............ooooooooooo.....................',
+  '........ooooMMMMMDDDDDDoooo.................',
+  '......ooMMMMMMMMMDDDDDDDDDDoo...............',
+  '....ooMMMMMMMMMMMDDDDDDDDDDDDoo.............',
+  '...oDDDDDDDDDDDDDDDDDDDDDDDDDDDo............',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDDo...........',
+  '.oDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDo..........',
+  '.oDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDo..........',
+  'oDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDo.........',
+  '.oDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDo..........',
+  '.oDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDo..........',
+  '..oDDDDDDDDDDDDDDDDDDDDDDDDDDDDDo...........',
+  '...oCCCCCCCCCCCCCCCCCCCCCCCCCCCo............',
+  '....oooooooooooooooooooooooCCoo.............',
+  '...oDDDDDDDDDDDDDDDDDDDCCCCoo...............',
+  '...oDDDDDDDDDDDDDDDDDDDCCCCo................',
+  '....ooooooooooooooooooooooo.................',
+], 15)
+
+// ============================================================================ faces
+// Positions are in head coordinates: eyes at x=7 and x=19, mouth at x=13,y=15 (its first row is the nose).
+const EYE_OPEN = ['_eeee_', 'ewwree', 'ewrrre', 'errrre', 'eRRRwe', '_eeee_'] // y=10
+const EYE_WIDE = ['_eeee_', 'ewwree', 'ewwrre', 'errrre', 'errrre', 'eRRRwe', '_eeee_'] // y=9
+const EYE_SPARKLE = ['_eeee_', 'ewwrwe', 'ewwrre', 'errrre', 'errrwe', 'eRwRRe', '_eeee_'] // y=9
+const EYE_ARC = ['______', '______', '__oo__', '_o__o_', 'o____o', '______'] // closed ^, y=10
+const EYE_SHUT = ['______', '______', '______', 'o____o', '_oooo_', '______'] // closed u, y=10
+const EYE_GRUMPY = ['______', 'oo____', '__ooo_', 'eeeeee', 'errrre', 'eRRwRe', '_eeee_'] // y=9
+const EYE_SAD = ['___oo_', '_oo___', '_eeee_', 'ewwree', 'errrre', 'eRRRRe', '_eeTe_', '___T__'] // y=8
 
 const MOUTH_SMILE = ['__pp__', '_o__o_', '__oo__']
 const MOUTH_OPEN = ['__pp__', '_ommo_', '_oooo_']
@@ -81,44 +381,129 @@ const MOUTH_DOT = ['__pp__', '__oo__', '______']
 const MOUTH_FROWN = ['__pp__', '__oo__', '_o__o_']
 const MOUTH_BLEP = ['__pp__', '_o__o_', '__mm__']
 
+/** Moods the game can be in. */
 export type Expression = 'neutral' | 'happy' | 'curious' | 'sleepy' | 'grumpy' | 'excited' | 'blep'
 export const EXPRESSIONS: Expression[] = ['neutral', 'happy', 'curious', 'sleepy', 'grumpy', 'excited', 'blep']
+/** Faces also include a few that only animations use. */
+export type FaceName = Expression | 'sad' | 'chomp'
 
 type Face = { eyes: string[]; eyeY: number; mirrorRight?: boolean; mouth: string[] }
-const FACES: Record<Expression, Face> = {
-  neutral: { eyes: EYE_OPEN, eyeY: 11, mouth: MOUTH_SMILE },
-  happy: { eyes: EYE_ARC, eyeY: 11, mouth: MOUTH_OPEN },
-  curious: { eyes: EYE_WIDE, eyeY: 10, mouth: MOUTH_DOT },
-  sleepy: { eyes: EYE_SHUT, eyeY: 11, mouth: MOUTH_DOT },
-  grumpy: { eyes: EYE_GRUMPY, eyeY: 10, mirrorRight: true, mouth: MOUTH_FROWN },
-  excited: { eyes: EYE_SPARKLE, eyeY: 10, mouth: MOUTH_WIDE },
-  blep: { eyes: EYE_OPEN, eyeY: 11, mouth: MOUTH_BLEP },
+const FACES: Record<FaceName, Face> = {
+  neutral: { eyes: EYE_OPEN, eyeY: 10, mouth: MOUTH_SMILE },
+  happy: { eyes: EYE_ARC, eyeY: 10, mouth: MOUTH_OPEN },
+  curious: { eyes: EYE_WIDE, eyeY: 9, mouth: MOUTH_DOT },
+  sleepy: { eyes: EYE_SHUT, eyeY: 10, mouth: MOUTH_DOT },
+  grumpy: { eyes: EYE_GRUMPY, eyeY: 9, mirrorRight: true, mouth: MOUTH_FROWN },
+  excited: { eyes: EYE_SPARKLE, eyeY: 9, mouth: MOUTH_WIDE },
+  blep: { eyes: EYE_OPEN, eyeY: 10, mouth: MOUTH_BLEP },
+  sad: { eyes: EYE_SAD, eyeY: 8, mirrorRight: true, mouth: MOUTH_FROWN },
+  chomp: { eyes: EYE_ARC, eyeY: 10, mouth: MOUTH_SMILE },
 }
+// Faces whose eyes are already closed don't blink.
+const NO_BLINK: FaceName[] = ['happy', 'sleepy', 'chomp']
 
-// Offset of the face on a body frame, so other poses can reuse the same face parts.
-export type FaceAnchor = { x: number; y: number }
-
-const composed = new Map<string, Sprite>()
-
-/** Body + face for an expression. Cached per (key, expr), so the same object comes back every time. */
-export function withFace(body: Sprite, expr: Expression, anchor: FaceAnchor = { x: 0, y: 0 }, key = 'sit'): Sprite {
-  const id = `${key}:${expr}`
-  let s = composed.get(id)
-  if (s) return s
-  const f = FACES[expr]
-  s = { w: body.w, h: body.h, px: body.px.slice() }
-  stamp(s, parse(f.eyes), 11 + anchor.x, f.eyeY + anchor.y)
-  stamp(s, parse(f.mirrorRight ? mirror(f.eyes) : f.eyes), 23 + anchor.x, f.eyeY + anchor.y)
-  stamp(s, parse(f.mouth), 17 + anchor.x, 16 + anchor.y)
-  composed.set(id, s)
+function headWith(face: FaceName, blink: boolean): Sprite {
+  const f = FACES[face]
+  const s: Sprite = { w: HEAD.w, h: HEAD.h, px: HEAD.px.slice() }
+  const closed = blink && !NO_BLINK.includes(face)
+  const eyes = closed ? EYE_SHUT : f.eyes
+  const ey = closed ? 10 : f.eyeY
+  stamp(s, parse(eyes), 7, ey)
+  stamp(s, parse(f.mirrorRight && !closed ? mirror(eyes) : eyes), 19, ey)
+  stamp(s, parse(f.mouth), 13, 15)
   return s
 }
 
-// ---- small mood marks drawn beside the head, like the doodles on the sheet
-export const MARKS: Partial<Record<Expression, Sprite>> = {
-  happy: parse(['.oo.oo.', 'ommommo', 'ommmmmo', '.ommmo.', '..omo..', '...o...']),
-  curious: parse(['.ooo.', 'o...o', '...o.', '..o..', '..o..', '.....', '..o..']),
-  sleepy: parse(['....oooo', '......o.', '.....o..', '....oooo', 'oo......', '.o......', '.oo.....']),
-  grumpy: parse(['.m.m.', 'mm.mm', '.....', 'mm.mm', '.m.m.']),
-  excited: parse(['..R..', '..R..', 'RRwRR', '..R..', '..R..']),
+// ============================================================================ animations
+type Frame = { body: Sprite; hx: number; hy: number; headOnTop?: boolean; blink?: boolean }
+type Anim = { fps: number; frames: Frame[]; face?: FaceName; mark?: Mark }
+
+export type AnimName = 'idle' | 'walk' | 'run' | 'jump' | 'sleep' | 'eat' | 'play' | 'hurt'
+export const ANIM_NAMES: AnimName[] = ['idle', 'walk', 'run', 'jump', 'sleep', 'eat', 'play', 'hurt']
+
+const sit = (hy: number, blink = false): Frame => ({ body: SIT, hx: 7, hy, blink })
+const side = (body: Sprite, hy: number): Frame => ({ body, hx: 12, hy, headOnTop: true })
+
+export const ANIMS: Record<AnimName, Anim> = {
+  idle: { fps: 3, frames: [sit(1), sit(1), sit(2), sit(2), sit(1), sit(1, true)] },
+  walk: { fps: 6, frames: [side(WALK_A, 1), side(WALK_PASS, 2), side(WALK_B, 1), side(WALK_PASS, 2)] },
+  run: { fps: 10, frames: [side(RUN_REACH, 0), side(WALK_PASS, 2), side(RUN_GATHER, 2), side(WALK_PASS, 2)] },
+  jump: { fps: 6, face: 'excited', frames: [side(CROUCH, 4), side(RUN_REACH, 0), side(RUN_REACH, 0), side(RUN_GATHER, 2)] },
+  sleep: {
+    fps: 1.5,
+    face: 'sleepy',
+    mark: 'zzz',
+    frames: [{ body: SLEEP_A, hx: 12, hy: 10, headOnTop: true }, { body: SLEEP_B, hx: 12, hy: 10, headOnTop: true }],
+  },
+  eat: { fps: 4, face: 'happy', mark: 'heart', frames: [{ ...sit(3), headOnTop: true }, { ...sit(4), headOnTop: true }] },
+  play: {
+    fps: 6,
+    face: 'excited',
+    mark: 'sparkle',
+    frames: [
+      { body: PLAY_UP, hx: 7, hy: 1 },
+      { body: PLAY_SWIPE, hx: 7, hy: 1 },
+      { body: PLAY_TAP, hx: 7, hy: 2 },
+      { body: PLAY_SWIPE, hx: 7, hy: 1 },
+    ],
+  },
+  hurt: { fps: 2, face: 'sad', mark: 'gloom', frames: [{ ...sit(2), headOnTop: true }, { ...sit(3), headOnTop: true }] },
+}
+
+const frameCache = new Map<string, Sprite>()
+
+/**
+ * One finished frame: body + head with face. `face` is the mood; animations that
+ * force a face (eat, sleep, play, hurt) override it, and eat swaps to a chewing face on odd frames.
+ */
+export function frameSprite(anim: AnimName, i: number, face: FaceName): Sprite {
+  const a = ANIMS[anim]
+  i = ((i % a.frames.length) + a.frames.length) % a.frames.length
+  const f = a.frames[i]
+  let useFace = a.face ?? face
+  if (anim === 'eat' && i % 2 === 1) useFace = 'chomp'
+  const key = `${anim}:${i}:${useFace}`
+  let s = frameCache.get(key)
+  if (s) return s
+  s = { w: f.body.w, h: f.body.h, px: new Uint8Array(f.body.w * f.body.h) }
+  const head = headWith(useFace, !!f.blink)
+  if (f.headOnTop) {
+    stamp(s, f.body, 0, 0)
+    stamp(s, head, f.hx, f.hy)
+  } else {
+    stamp(s, head, f.hx, f.hy)
+    stamp(s, f.body, 0, 0)
+  }
+  frameCache.set(key, s)
+  return s
+}
+
+export const animFrameCount = (anim: AnimName) => ANIMS[anim].frames.length
+export const animFps = (anim: AnimName) => ANIMS[anim].fps
+
+// ============================================================================ marks
+// Small doodles drawn beside the head, like the ones on the sheet.
+export type Mark = 'heart' | 'question' | 'zzz' | 'anger' | 'sparkle' | 'gloom'
+export const MARKS: Record<Mark, Sprite> = {
+  heart: parse(['.oo.oo.', 'ommommo', 'ommmmmo', '.ommmo.', '..omo..', '...o...']),
+  question: parse(['.ooo.', 'o...o', '...o.', '..o..', '..o..', '.....', '..o..']),
+  zzz: parse(['....oooo', '......o.', '.....o..', '....oooo', 'oo......', '.o......', '.oo.....']),
+  anger: parse(['.m.m.', 'mm.mm', '.....', 'mm.mm', '.m.m.']),
+  sparkle: parse(['..R..', '..R..', 'RRwRR', '..R..', '..R..']),
+  gloom: parse(['o.o.o', 'o.o.o', 'o.o.o', '..o..']),
+}
+export const MOOD_MARK: Partial<Record<Expression, Mark>> = {
+  happy: 'heart',
+  curious: 'question',
+  sleepy: 'zzz',
+  grumpy: 'anger',
+  excited: 'sparkle',
+}
+export const animMark = (anim: AnimName): Mark | undefined => ANIMS[anim].mark
+
+/** Where the head sits in a frame, so marks can float beside it. */
+export function headPos(anim: AnimName, i: number) {
+  const a = ANIMS[anim]
+  const f = a.frames[i % a.frames.length]
+  return { x: f.hx, y: f.hy }
 }
