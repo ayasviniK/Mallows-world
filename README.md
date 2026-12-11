@@ -1,0 +1,32 @@
+# Mallow
+
+A small, cozy pixel-art pet game in the browser. Mallow is a fluffy grey-and-cream cat with a pink nose, a
+collar with a little silver bell, and a big fluffy tail, who lives in a tiny room with a bed, a food bowl and a yarn ball.
+
+## Play
+
+```bash
+npm install
+npm run dev
+```
+
+Then open the URL Vite prints.
+
+- **Feed**, **Play** and **Sleep** (or press F, P, S) look after Mallow's hunger, energy and happiness, which slowly drop over time.
+- **Tap Mallow** to pet them and they'll purr. Tap too fast and they'll hiss and stomp off.
+- Mallow's mood (happy, curious, sleepy, grumpy, excited, blep, sad) comes from the stats.
+- Progress saves to localStorage and picks up gently after time away.
+
+Open `#sprites` (for example `http://localhost:5173/#sprites`) to see every expression and animation frame.
+
+## How it's built
+
+Vite + React + TypeScript, with no other libraries. The game scene is an HTML canvas; React only draws the UI.
+
+- `src/palette.ts`: the shared palette.
+- `src/sprites.ts`: every sprite as a small character grid, mapped to palette colors. Faces are swapped onto one head, and animations combine the head with a body for each pose.
+- `src/render.ts`: draws each sprite once to an offscreen canvas, then scales it up by a whole number with smoothing off.
+- `src/room.ts`: the room background and props.
+- `src/game.ts`: stats, the cat's behavior, actions, moods and saving.
+- `src/sound.ts`: the purr and hiss, synthesized with Web Audio.
+- `src/App.tsx`: the game loop and UI.
