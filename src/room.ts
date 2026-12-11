@@ -1,16 +1,16 @@
 // The cozy room behind Mallow: painted once at 1x into an offscreen canvas, then scaled like a sprite.
 import { ROOM } from './palette'
-import { BED, BED_FRONT, BOWL_EMPTY, BOWL_FULL, LITTER, PLANT, YARN, type Sprite } from './sprites'
+import { BED, BED_FRONT, BOWL_EMPTY, BOWL_FULL, BOX, BOX_FRONT, LITTER, PLANT, TOY_MOUSE, YARN, type Sprite } from './sprites'
 import { foodById, type FoodId } from './foods'
 import { drawSprite } from './render'
 
 export const ROOM_W = 240
 export const ROOM_H = 135
 export const FLOOR_Y = 122 // where Mallow's feet touch
-const WALL_BOTTOM = 96
+export const WALL_BOTTOM = 96
 
 // Prop positions (centre x). The game walks Mallow to these.
-export const SPOTS = { bowl: 52, bed: 120, yarn: 178, litter: 212 }
+export const SPOTS = { bowl: 40, box: 74, bed: 120, yarn: 178, litter: 212 }
 export const PLAY_X = SPOTS.yarn - 18 // Mallow sits left of the yarn and swipes right
 export const RUG = { x: SPOTS.yarn - 10, rx: 34, ry: 8 }
 
@@ -153,4 +153,6 @@ export const yarnPos = (nudge: number) => {
   return { x: p.x + nudge, y: p.y }
 }
 export const litterPos = () => at(LITTER, SPOTS.litter, FLOOR_Y + 3)
-export { BED, BED_FRONT, BOWL_FULL, LITTER, YARN }
+export const boxPos = () => at(BOX, SPOTS.box, FLOOR_Y + 3)
+export const mousePos = (x: number, nudge: number) => at(TOY_MOUSE, x + nudge, FLOOR_Y + 2)
+export { BED, BED_FRONT, BOWL_FULL, BOX, BOX_FRONT, LITTER, TOY_MOUSE, YARN }

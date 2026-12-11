@@ -844,3 +844,108 @@ export function bowlWith(dark: string, light: string): Sprite {
   }
   return out
 }
+
+// ============================================================================ toys
+// cardboard box: rows from BOX_LIP down are the front panel, drawn over Mallow sitting inside
+export const BOX = parse([
+  '.......oooooooooooooooooo.......',
+  'ooooo..o7777777777777777o..ooooo',
+  'o7777o.o7777777777777777o.o0000o',
+  '.o777o.o7777777777777777o.o000o.',
+  '.o7777o777777777777777777o0000o.',
+  '.o8888888888888888888888888888o.',
+  '.o8888888888888888888888888888o.',
+  '.oooooooooooooooooooooooooooooo.',
+  '.oOOOOOOOOOOOOXXXXOOOOOOOO0000o.',
+  '.oOOOOOOOOOOOOXXXXOOOOOOOO0000o.',
+  '.oOOOOOOOOOOOOXXXXOOOOOOOO0000o.',
+  '.oOOOOOOOOOOOOXXXXOOOOOOOO0000o.',
+  '.oOOOOOOOOOOOOXXXXOOOOOOOO0000o.',
+  '.oOOOOOOOOOOOOOOOOOOOOOOOO0000o.',
+  '.oOOOOOOOOOOOOOOOOOOOOOOOO0000o.',
+  '.oOOOOOOOOOOOOOOOOOOOOOOOO0000o.',
+  '.oOOOOOOOOOOOOOOOOOOOOOOOO0000o.',
+  '.oOOOOOOOOOOOOOOOOOOOOOOOO0000o.',
+  '.oOOOOOOOOOOOOOOOOOOOOOOOO0000o.',
+  '.oOOOOOOOOOOOOOOOOOOOOOOOO0000o.',
+  '.oOOOOOOOOOOOOOOOOOOOOOOOO0000o.',
+  '.oooooooooooooooooooooooooooooo.',
+])
+export const BOX_LIP = 7
+export const BOX_FRONT = rowsFrom(BOX, BOX_LIP)
+export const TOY_MOUSE = parse([
+  '............',
+  '..oo........',
+  '.opMo.......',
+  '.oMMMooo....',
+  'oeMMMMMMo...',
+  'oMMMMMMMMo..',
+  '.oLLLLLLLoo.',
+  '..oooooooopo',
+  '..........o.',
+])
+export const FEATHER = parse([
+  '..ooo..',
+  '.oppbo.',
+  '.opbpo.',
+  'opbppo.',
+  'opbppo.',
+  '.opbppo',
+  '.opbppo',
+  '..opbpo',
+  '..oppo.',
+  '...oo..',
+])
+export const LASER_DOT = parse([
+  '.33.',
+  '3443',
+  '.33.',
+])
+const TOY_LASER = parse([
+  '.........o3o',
+  '........o343',
+  '.......oo3o.',
+  '......osso..',
+  '.....osSo...',
+  '....osSo....',
+  '...osSo.....',
+  '..osSo......',
+  '.oSSo.......',
+  '.ooo........',
+])
+const TOY_WAND = parse([
+  '.......opp..',
+  '......opbpo.',
+  '.....opbppo.',
+  '....opbppo..',
+  '...opbppo...',
+  '...obppo....',
+  '..oooooo....',
+  '..oQo.......',
+  '.oQo........',
+  'oQo.........',
+])
+const TOY_BOX = parse([
+  'oo.oooooo.oo',
+  'o7oo7777oo0o',
+  '.o78888880o.',
+  'oooooooooooo',
+  'oOOOXXOOO00o',
+  'oOOOXXOOO00o',
+  'oOOOOOOOO00o',
+  'oOOOOOOOO00o',
+  'oooooooooooo',
+])
+const TOY_CATNIP = parse([
+  '....oo......',
+  '...oHGo.oo..',
+  '..oHGGooHGo.',
+  '..oGGgoHGgo.',
+  '...ogoHGgo..',
+  '.oo.ooggoo..',
+  'oHGoo.go....',
+  'oGGgoogo....',
+  '.oggo.go....',
+  '..oo..oo....',
+])
+export const TOY_ICONS = { yarn: YARN, laser: TOY_LASER, wand: TOY_WAND, mouse: TOY_MOUSE, box: TOY_BOX, catnip: TOY_CATNIP }

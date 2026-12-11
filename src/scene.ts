@@ -1,9 +1,9 @@
 // Draws one frame of the room with Mallow in it, and answers "did that tap hit the cat?".
-import { LITTER_DOOR, LITTER_EYES, MARKS, STINK, STINK_LIGHT, animFps, animMark, frameSprite, headPos } from './sprites'
+import { FEATHER, LASER_DOT, LITTER_DOOR, LITTER_EYES, MARKS, STINK, STINK_LIGHT, animFps, animMark, frameSprite, headPos } from './sprites'
 import { drawSprite } from './render'
 import { ROOM } from './palette'
 import {
-  BED, BED_FRONT, LITTER, ROOM_H, RUG, YARN, bedPos, bowlPos, bowlSprite, litterPos, roomCanvas, yarnPos,
+  BED, BED_FRONT, BOX, BOX_FRONT, LITTER, ROOM_H, RUG, TOY_MOUSE, YARN, bedPos, bowlPos, bowlSprite, boxPos, litterPos, mousePos, roomCanvas, yarnPos,
 } from './room'
 import { FLOOR_Y, ROOM_W, inLitterBox, view, type Game } from './game'
 
@@ -31,8 +31,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
   const bowl = bowlPos()
   const litter = litterPos()
   const playing = v.anim === 'play'
-  // yarn rolls a little when the paw swipes it
-  const yarn = yarnPos(playing ? [0, 2, 1, 2][i % 4] : 0)
+  const nudge = playing ? [0, 2, 1, 2][i % 4] : 0 // the toy rolls a little when the paw swipes it
+  const withMouse = !!g.mouse
+  const yarn = yarnPos(playing && !withMouse ? nudge : 0)
+  const inToyBox = g.cat.mode === 'box'
+  const hasBox = g.owned.includes('box')
   const eating = v.anim === 'eat'
   const asleep = v.anim === 'sleep'
   const inBox = inLitterBox(g)
@@ -57,10 +60,15 @@ export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
     drawSprite(ctx, st, (litter.x + 10) * S, (litter.y - st.h - 1 - bob) * S, S)
   }
   if (!eating) drawSprite(ctx, bowlSprite(g.bowl), bowl.x * S, bowl.y * S, S)
-  if (!playing) drawSprite(ctx, YARN, yarn.x * S, yarn.y * S, S)
+  if (!playing || withMouse) drawSprite(ctx, YARN, yarn.x * S, yarn.y * S, S)
+  if (hasBox) drawSprite(ctx, BOX, boxPos().x * S, boxPos().y * S, S)
+  if (g.mouse && !playing) {
+    const m = mousePos(g.mouse.x, 0)
+    drawSprite(ctx, TOY_MOUSE, m.x * S, m.y * S, S, g.mouse.tx < g.mouse.x)
+  }
 
   // soft floor shadow (not when curled up in bed)
-  if (!asleep && !inBox) {
+  if (!asleep && !inBox && !inToyBox) {
     const w = v.anim === 'walk' || v.anim === 'run' || v.anim === 'jump' ? 34 : 28
     const cx = Math.round(v.x) + (v.flip ? 1 : -1)
     ctx.fillStyle = Math.abs(cx - RUG.x) < RUG.rx - 6 ? ROOM.rugEdge : ROOM.shadow
@@ -74,7 +82,13 @@ export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
   // in front of the cat
   if (asleep) drawSprite(ctx, BED_FRONT, bed.x * S, bed.y * S, S)
   if (eating) drawSprite(ctx, bowlSprite(g.bowl), bowl.x * S, bowl.y * S, S)
-  if (playing) drawSprite(ctx, YARN, yarn.x * S, yarn.y * S, S)
+  if (playing && !withMouse) drawSprite(ctx, YARN, yarn.x * S, yarn.y * S, S)
+  if (playing && g.mouse) {
+    const m = mousePos(g.mouse.x, nudge)
+    drawSprite(ctx, TOY_MOUSE, m.x * S, m.y * S, S)
+  }
+  if (inToyBox) drawSprite(ctx, BOX_FRONT, boxPos().x * S, (boxPos().y + BOX.h - BOX_FRONT.h) * S, S)
+  drawChaseToy(ctx, g, S)
 
   const markName = v.mark ?? animMark(v.anim)
   if (markName && !inBox) {
@@ -87,6 +101,25 @@ export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
   }
 }
 
+/** The laser dot or the feather on its string, wherever the player is pointing. */
+function drawChaseToy(ctx: CanvasRenderingContext2D, g: Game, S: number) {
+  const ch = g.chase
+  if (!ch || !ch.has) return
+  const x = Math.round(ch.x)
+  const y = Math.round(ch.y)
+  if (ch.kind === 'laser') {
+    if (Math.floor(g.time * 12) % 7 === 0) return // a little flicker
+    drawSprite(ctx, LASER_DOT, (x - 2) * S, (y - 1) * S, S)
+    return
+  }
+  // string from the top of the room down to the feather, which sways a little
+  const sway = Math.round(Math.sin(g.time * 5))
+  const top = y - FEATHER.h
+  ctx.fillStyle = ROOM.outline
+  ctx.fillRect(x * S, 0, S, Math.max(0, top + 1) * S)
+  drawSprite(ctx, FEATHER, (x - 3 + sway) * S, top * S, S)
+}
+
 /** Where a speech bubble should point: just above Mallow's head, in room pixels. */
 export function bubbleAnchor(g: Game) {
   if (inLitterBox(g)) return { x: litterPos().x + LITTER.w / 2, y: litterPos().y - 2 }
@@ -97,7 +130,7 @@ export function bubbleAnchor(g: Game) {
 
 /** Pixel-accurate hit test against the cat's current frame (with a 1px grace border). */
 export function hitsCat(g: Game, lx: number, ly: number) {
-  if (inLitterBox(g)) return false // give Mallow some privacy
+  if (inLitterBox(g) || g.chase) return false // privacy, or the pointer is busy being a toy
   const { v, left, top } = catBox(g)
   const s = frameSprite(v.anim, frameIndex(v), v.face)
   for (let dy = -1; dy <= 1; dy++)

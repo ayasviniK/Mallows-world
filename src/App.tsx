@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { BAG, BOLT, CAMERA, COIN, HANGER, HEART, MARKS, SCOOP, SPEAKER, portrait, type Sprite } from './sprites'
 import { BOWL_FULL, YARN } from './room'
 import { Kitchen } from './Kitchen'
+import { ToyBox } from './ToyBox'
+import { toyById } from './toys'
 import { ROOM_H, ROOM_W, bubbleAnchor, drawScene, hitsCat } from './scene'
 import {
-  act, drainEvents, isAsleep, isBusy, load, message, mood, pet, reset, save, serve, tick, view, xpNeeded,
+  act, aim, buyToy, drainEvents, endChase, isAsleep, isBusy, load, message, mood, pet, play, reset, save, serve, tick, view, xpNeeded,
   type Action, type Game, type GameEvent,
 } from './game'
 import { hiss, isMuted, purr, setMuted } from './sound'
@@ -23,7 +25,7 @@ function fit(w: number, h: number) {
   return { scale: 2, cssW }
 }
 
-const KEYS: Record<string, Action | 'kitchen'> = { f: 'kitchen', p: 'play', s: 'sleep', c: 'clean' }
+const KEYS: Record<string, Action | 'kitchen' | 'toys'> = { f: 'kitchen', p: 'toys', s: 'sleep', c: 'clean' }
 
 function toastsFor(e: GameEvent): Omit<Toast, 'id'>[] {
   if (e.kind === 'note') return [{ text: e.text ?? '', coins: e.coins || undefined, big: !e.coins }]
@@ -43,7 +45,7 @@ export default function App() {
   const game = useRef<Game>(load())
   const [{ scale, cssW }, setFit] = useState({ scale: 2, cssW: ROOM_W * 2 })
   const [muted, setMutedState] = useState(isMuted)
-  const [modal, setModal] = useState<null | 'help' | 'kitchen'>(null)
+  const [modal, setModal] = useState<null | 'help' | 'kitchen' | 'toys'>(null)
   const [toasts, setToasts] = useState<Toast[]>([])
   const [, rerender] = useState(0)
   const nextToast = useRef(1)
@@ -104,8 +106,12 @@ export default function App() {
     const onVis = () => document.visibilityState === 'hidden' && flush()
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.backdrop')) return
+      if (game.current.chase) {
+        if (e.key === 'Escape') endChase(game.current)
+        return
+      }
       const a = KEYS[e.key.toLowerCase()]
-      if (a === 'kitchen') setModal('kitchen')
+      if (a === 'kitchen' || a === 'toys') setModal(a)
       else if (a) {
         act(game.current, a)
         rerender((n) => n + 1)
@@ -136,7 +142,21 @@ export default function App() {
   const cssH = Math.round((cssW * ROOM_H) / ROOM_W)
   const need = xpNeeded(g.level)
 
+  const toRoom = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    return [((e.clientX - r.left) / r.width) * ROOM_W, ((e.clientY - r.top) / r.height) * ROOM_H] as const
+  }
+  const onAim = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!g.chase) return
+    const [x, y] = toRoom(e)
+    aim(g, x, y)
+  }
+  const onAimEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (g.chase && (e.type === 'pointerleave' || e.pointerType !== 'mouse')) aim(g, null)
+  }
+
   const onCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (g.chase) return
     const r = e.currentTarget.getBoundingClientRect()
     const lx = ((e.clientX - r.left) / r.width) * ROOM_W
     const ly = ((e.clientY - r.top) / r.height) * ROOM_H
@@ -215,8 +235,12 @@ export default function App() {
               width={ROOM_W * scale}
               height={ROOM_H * scale}
               style={{ width: cssW, height: cssH }}
-              className="pixel scene"
+              className={`pixel scene${g.chase ? ` aiming ${g.chase.kind}` : ''}`}
               onClick={onCanvasClick}
+              onPointerMove={onAim}
+              onPointerDown={onAim}
+              onPointerUp={onAimEnd}
+              onPointerLeave={onAimEnd}
               aria-label="Mallow's room. Tap Mallow to pet; don't overdo it."
             />
             <div ref={bubble} className={`speech${msg ? ' show' : ''}`} aria-live="polite">
@@ -229,6 +253,25 @@ export default function App() {
             <StatChip label="Happy" value={g.stats.happiness} icon={HEART} color="#e88fa6" />
             <StatChip label="Clean" value={g.stats.clean} icon={SCOOP} color="#8fc7b4" />
           </div>
+          {g.chase && (
+            <div className="chase-hud" role="status">
+              <PixelIcon sprite={toyById(g.chase.kind === 'laser' ? 'laser' : 'wand')!.icon} scale={2} />
+              <b>{g.chase.kind === 'laser' ? 'Laser chase' : 'Feather leap'}</b>
+              <span className="chase-time">{Math.max(0, Math.ceil(g.chase.left))}s</span>
+              <span className="chase-score">
+                {g.chase.catches} {g.chase.kind === 'laser' ? 'pounce' : 'leap'}
+                {g.chase.catches === 1 ? '' : 's'}
+              </span>
+              <button onClick={() => endChase(g)}>Done</button>
+              {!g.chase.has && (
+                <span className="chase-hint">
+                  {g.chase.kind === 'laser'
+                    ? 'Move your pointer over the floor (or drag a finger). Keep the dot moving!'
+                    : 'Dangle the feather above Mallow, then pull it away after each leap!'}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -239,9 +282,9 @@ export default function App() {
             <span><b>Feed</b><small>open the kitchen</small></span>
             <kbd>F</kbd>
           </button>
-          <button onClick={() => doAct('play')} disabled={busy}>
+          <button onClick={() => setModal('toys')} disabled={!!g.chase}>
             <PixelIcon sprite={YARN} scale={2} />
-            <span><b>Play</b><small>yarn time</small></span>
+            <span><b>Play</b><small>open the toy box</small></span>
             <kbd>P</kbd>
           </button>
           <button onClick={() => doAct('sleep')} disabled={busy && !asleep}>
@@ -287,15 +330,32 @@ export default function App() {
         </Modal>
       )}
 
+      {modal === 'toys' && (
+        <Modal title="Toy box" subtitle="What shall we play?" icon={YARN} wide onClose={() => setModal(null)}>
+          <ToyBox
+            game={g}
+            onPlay={(id) => {
+              if (play(g, id)) setModal(null)
+              rerender((n) => n + 1)
+            }}
+            onBuy={(id) => {
+              buyToy(g, id)
+              rerender((n) => n + 1)
+            }}
+          />
+        </Modal>
+      )}
+
       {modal === 'help' && (
         <Modal title="Caring for Mallow" subtitle="a little silly · a little lazy · a lot of love" icon={portrait('happy')} onClose={() => setModal(null)}>
           <ul className="help">
             <li><b>Tap Mallow</b> to pet them. Gentle pets make Mallow purr. Jab too fast and you'll get a hiss.</li>
             <li><b>Feed</b> opens the kitchen. Each food does something different, and Mallow has secret favourites (and one thing they really don't like). Serve meals at breakfast (7–10 am) or dinner (5–8 pm) for bonus coins, and don't serve the same thing every time.</li>
-            <li><b>Play</b> and <b>Sleep</b> keep happiness and energy up. All stats slowly drop over time.</li>
+            <li><b>Play</b> opens the toy box. The laser pointer and feather wand are mini-games that pay coins: point at the room and keep the toy moving. Buy a toy mouse, a cardboard box (Mallow will use it on their own) or catnip for zoomies.</li>
+            <li><b>Sleep</b> restores energy. All stats slowly drop over time.</li>
             <li><b>Clean</b> scoops the litter box. Mallow uses it on their own, and a dirty box makes everyone grumpy.</li>
             <li>Caring earns <b>coins</b> and <b>bond XP</b>. Every bond level gives bonus coins. Come back each day for a gift.</li>
-            <li>Shortcuts: <kbd>F</kbd> kitchen, <kbd>P</kbd> play, <kbd>S</kbd> sleep, <kbd>C</kbd> clean.</li>
+            <li>Shortcuts: <kbd>F</kbd> kitchen, <kbd>P</kbd> toy box, <kbd>S</kbd> sleep, <kbd>C</kbd> clean.</li>
           </ul>
           <div className="danger">
             <span>Start over with a brand-new Mallow?</span>

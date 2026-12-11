@@ -56,6 +56,13 @@ export const PALETTE: (string | null)[] = [
   '#a8725a', // 49 pate
   '#c9967a', // 50 pate light
   '#a9c46e', // 51 stink green
+  // toys
+  '#d6a066', // 52 cardboard
+  '#b07a44', // 53 cardboard shade
+  '#e8bf86', // 54 cardboard light
+  '#6e4a30', // 55 inside the box
+  '#ff4f5a', // 56 laser red
+  '#ffb0b4', // 57 laser glow
 ]
 
 export const KEY: Record<string, number> = {
@@ -64,6 +71,7 @@ export const KEY: Record<string, number> = {
   U: 19, u: 20, V: 21, A: 22, a: 23, I: 24, F: 25, f: 26, Y: 27, y: 28, Z: 29, G: 30, g: 31, H: 32, P: 33, Q: 34,
   J: 35, j: 36, N: 37, n: 38, X: 39, x: 40,
   B: 41, E: 42, h: 43, i: 44, l: 45, q: 46, t: 47, v: 48, z: 49, W: 50, d: 51,
+  O: 52, '0': 53, '7': 54, '8': 55, '3': 56, '4': 57,
 }
 
 // Room colors (drawn as flat rects, not sprites).

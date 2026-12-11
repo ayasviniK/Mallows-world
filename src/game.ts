@@ -1,12 +1,13 @@
 // Game state and rules. No React, no canvas: App.tsx calls tick() every frame and draws view().
 import type { AnimName, FaceName, Mark } from './sprites'
 import { MOOD_MARK } from './sprites'
-import { FLOOR_Y, PLAY_X, ROOM_W, SPOTS } from './room'
+import { FLOOR_Y, PLAY_X, ROOM_W, SPOTS, WALL_BOTTOM } from './room'
+import { CATNIP_COOLDOWN, CHASE_MAX_COINS, CHASE_TIME, STARTER_TOYS, isToyId, toyById, type Toy, type ToyId } from './toys'
 import { MEAL_BONUS, TREATS_PER_DAY, foodById, isFoodId, mealtimeNow, type Food, type FoodId, type Pref } from './foods'
 
 export type Stats = { hunger: number; energy: number; happiness: number; clean: number } // 0-100, higher is better
 export type Action = 'feed' | 'play' | 'sleep' | 'clean'
-type Mode = 'idle' | 'walk' | 'run' | 'eat' | 'play' | 'sleep' | 'sad' | 'hop' | 'purr' | 'hiss' | 'litter'
+type Mode = 'idle' | 'walk' | 'run' | 'eat' | 'play' | 'sleep' | 'sad' | 'hop' | 'purr' | 'hiss' | 'litter' | 'chase' | 'box' | 'zoomies' | 'mellow'
 /** Things the UI should celebrate: coins earned, bond XP, level-ups, the daily gift. */
 export type GameEvent = { kind: 'reward' | 'level' | 'gift' | 'note'; coins: number; xp: number; level?: number; text?: string }
 
@@ -18,7 +19,10 @@ export type Game = {
     mode: Mode
     modeT: number // seconds in current mode
     targetX: number
-    goal?: 'eat' | 'play' | 'sleep' | 'litter' // what to do on arrival at targetX
+    goal?: 'eat' | 'play' | 'sleep' | 'litter' | 'box' // what to do on arrival at targetX
+    playToy?: 'yarn' | 'mouse'
+    hopH?: number // how high the next hop goes
+    moving?: boolean // during a chase
     idleFor: number
     flash?: { face: FaceName; mark?: Mark; until: number } // short reaction face (pet, refusals, quirks)
     nextQuirk: number
@@ -33,6 +37,10 @@ export type Game = {
   treats: { day: string; n: number }
   lastMeals: FoodId[] // the most recent meals, newest last (Mallow likes variety)
   mealClaimed: string // which breakfast/dinner bonus was already paid
+  owned: ToyId[]
+  catnipAt: number // real time of the last catnip (ms)
+  chase?: Chase // a laser or feather round in progress
+  mouse?: { x: number; tx: number; rounds: number } // the toy mouse while Mallow plays with it
   litter: number // 0 = freshly scooped, up to 3 = needs scooping badly
   coins: number
   xp: number // bond XP towards the next level
@@ -41,6 +49,19 @@ export type Game = {
   petRewardAt: number // pets only pay out once in a while
   events: GameEvent[]
   time: number // seconds since load, drives flashes and messages
+}
+
+/** A laser-pointer or feather-wand round. x/y is where the player is pointing, in room pixels. */
+export type Chase = {
+  kind: 'laser' | 'wand'
+  x: number
+  y: number
+  has: boolean // is the pointer over the room?
+  left: number // seconds remaining
+  catches: number
+  armed: boolean // the toy must move away after a catch before the next one counts
+  lx: number
+  ly: number
 }
 
 type Meal = { food: Food; pref: Pref; hunger: number; happiness: number; energy: number; clean: number; repeat: boolean }
@@ -58,6 +79,9 @@ const OFFLINE_RATE = 0.25 // time away decays at a quarter speed
 const OFFLINE_CAP = 8 * 3600
 const PLAY_TIME = 4
 const HOP_TIME = 4 / 6 // 4 jump frames at 6 fps
+const BOX_TIME = 8
+const ZOOM_TIME = 6
+const MELLOW_TIME = 4
 const SAD_TIME = 4
 const PURR_TIME = 2.5 // each pet keeps the purr going this long
 const HISS_TIME = 1.4
@@ -80,6 +104,8 @@ export function newGame(): Game {
     treats: { day: '', n: 0 },
     lastMeals: [],
     mealClaimed: '',
+    owned: [...STARTER_TOYS],
+    catnipAt: 0,
     litter: 0,
     coins: 30,
     xp: 0,
@@ -139,6 +165,8 @@ type Save = {
   treats?: { day: string; n: number }
   lastMeals?: FoodId[]
   mealClaimed?: string
+  owned?: ToyId[]
+  catnipAt?: number
   savedAt: number
   asleep: boolean
 }
@@ -147,7 +175,7 @@ export function save(g: Game) {
   const s: Save = {
     v: 2, stats: g.stats, coins: g.coins, xp: g.xp, level: g.level, litter: g.litter,
     lastDaily: g.lastDaily, bowl: g.bowl, tasted: g.tasted, treats: g.treats, lastMeals: g.lastMeals,
-    mealClaimed: g.mealClaimed, savedAt: Date.now(), asleep: g.cat.mode === 'sleep',
+    mealClaimed: g.mealClaimed, owned: g.owned, catnipAt: g.catnipAt, savedAt: Date.now(), asleep: g.cat.mode === 'sleep',
   }
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(s))
@@ -189,6 +217,8 @@ export function load(): Game {
     const tr = s.treats as { day?: unknown; n?: unknown } | undefined
     if (tr && typeof tr.day === 'string') g.treats = { day: tr.day, n: Math.max(0, Math.floor(num(tr.n, 0))) }
     g.mealClaimed = typeof s.mealClaimed === 'string' ? s.mealClaimed : ''
+    if (Array.isArray(s.owned)) g.owned = [...new Set([...STARTER_TOYS, ...s.owned.filter(isToyId)])]
+    g.catnipAt = num(s.catnipAt, 0)
     // Catch up on time away, gently.
     const savedAt = num(s.savedAt, Date.now())
     const away = Math.min(Math.max(0, (Date.now() - savedAt) / 1000), OFFLINE_CAP)
@@ -252,7 +282,8 @@ function arrive(g: Game) {
   }
 }
 
-const busy = (g: Game) => g.cat.goal !== undefined || ['eat', 'play', 'sleep', 'hop', 'hiss', 'litter'].includes(g.cat.mode)
+const busy = (g: Game) =>
+  g.cat.goal !== undefined || ['eat', 'play', 'sleep', 'hop', 'hiss', 'litter', 'chase', 'box', 'zoomies', 'mellow'].includes(g.cat.mode)
 
 export function tick(g: Game, dt: number) {
   dt = Math.min(dt, 0.25) // tab switches shouldn't teleport the cat
@@ -270,6 +301,12 @@ export function tick(g: Game, dt: number) {
     const needy = s.hunger < LOW || s.energy < LOW || s.clean < LOW
     s.happiness = clamp(s.happiness - DECAY.happiness * dt * (needy ? 2 : 1))
   }
+
+  if (g.mouse && Math.abs(g.mouse.tx - g.mouse.x) > 0.5) {
+    const step = 70 * dt // mice are quicker than cats
+    g.mouse.x += Math.sign(g.mouse.tx - g.mouse.x) * Math.min(step, Math.abs(g.mouse.tx - g.mouse.x))
+  }
+  if (g.chase) g.chase.left -= dt
 
   switch (c.mode) {
     case 'walk':
@@ -295,15 +332,25 @@ export function tick(g: Game, dt: number) {
       if (c.modeT >= m.food.eatTime) finishMeal(g, m)
       break
     }
-    case 'play':
-      s.happiness = clamp(s.happiness + (24 / PLAY_TIME) * dt)
-      s.energy = clamp(s.energy - (14 / PLAY_TIME) * dt)
-      s.hunger = clamp(s.hunger - (4 / PLAY_TIME) * dt)
-      if (c.modeT >= PLAY_TIME) {
+    case 'play': {
+      const mouse = c.playToy === 'mouse' && g.mouse
+      const k = mouse ? 0.5 / 0.6 : 1 // the mouse is two shorter rounds
+      s.happiness = clamp(s.happiness + ((mouse ? 30 : 24) / PLAY_TIME) * dt * k)
+      s.energy = clamp(s.energy - ((mouse ? 16 : 14) / PLAY_TIME) * dt * k)
+      s.hunger = clamp(s.hunger - (4 / PLAY_TIME) * dt * k)
+      const roundTime = mouse ? PLAY_TIME * 0.6 : PLAY_TIME
+      if (mouse && c.modeT >= roundTime && g.mouse!.rounds < 1) {
+        // the mouse "escapes": it skitters off and Mallow gives chase
+        g.mouse!.rounds++
+        g.mouse!.tx = mouseSpot(c.x)
+        goTo(g, g.mouse!.tx - 18, 'play', true)
+      } else if (c.modeT >= roundTime) {
         reward(g, 3, 8)
+        c.hopH = 10
         setMode(g, 'hop') // a happy little hop to finish
       }
       break
+    }
     case 'sleep':
       s.energy = clamp(s.energy + 5 * dt)
       if (s.energy >= 100) {
@@ -313,7 +360,44 @@ export function tick(g: Game, dt: number) {
       }
       break
     case 'hop':
-      if (c.modeT >= HOP_TIME) arrive(g)
+      if (c.modeT >= HOP_TIME) {
+        if (g.chase) setMode(g, 'chase')
+        else {
+          g.mouse = undefined
+          arrive(g)
+        }
+      }
+      break
+    case 'chase':
+      tickChase(g, dt)
+      break
+    case 'box':
+      s.happiness = clamp(s.happiness + (12 / BOX_TIME) * dt)
+      s.energy = clamp(s.energy + (3 / BOX_TIME) * dt)
+      if (c.modeT >= BOX_TIME) {
+        reward(g, 1, 3)
+        arrive(g)
+      }
+      break
+    case 'zoomies': {
+      s.happiness = clamp(s.happiness + (28 / ZOOM_TIME) * dt)
+      s.energy = clamp(s.energy - (15 / ZOOM_TIME) * dt)
+      const step = RUN_SPEED * 1.3 * dt
+      if (Math.abs(c.targetX - c.x) <= step) {
+        c.x = c.targetX
+        // dash off the other way
+        c.targetX = c.x < ROOM_W / 2 ? rand(ROOM_W / 2 + 20, MAX_X) : rand(MIN_X, ROOM_W / 2 - 20)
+        c.dir = c.targetX > c.x ? 1 : -1
+      } else c.x += step * c.dir
+      if (c.modeT >= ZOOM_TIME) {
+        reward(g, 2, 8)
+        say(g, 'Mallow is feeling very… mellow.')
+        setMode(g, 'mellow')
+      }
+      break
+    }
+    case 'mellow':
+      if (c.modeT >= MELLOW_TIME) arrive(g)
       break
     case 'sad':
       if (c.modeT >= SAD_TIME) arrive(g)
@@ -348,6 +432,8 @@ export function tick(g: Game, dt: number) {
         goTo(g, SPOTS.bowl, 'eat') // food left in the bowl doesn't stay there long
       } else if (g.time >= c.nextLitter) {
         goTo(g, SPOTS.litter, 'litter')
+      } else if (c.modeT >= c.idleFor && g.owned.includes('box') && Math.random() < 0.15) {
+        goTo(g, SPOTS.box, 'box') // if it fits, Mallow sits
       } else if (c.modeT >= c.idleFor) {
         const zoomies = s.happiness > 80 && s.energy > 70 && Math.random() < 0.3
         const range = s.energy < LOW ? 30 : 90 // tired cats don't go far
@@ -387,11 +473,7 @@ export function act(g: Game, a: Action) {
   if (a === 'feed') {
     serve(g, 'kibble')
   } else if (a === 'play') {
-    if (s.energy < 15) {
-      flash(g, 'sleepy', 2, 'zzz')
-      return say(g, 'Too tired to play…')
-    }
-    goTo(g, PLAY_X, 'play', s.energy > 40)
+    play(g, 'yarn')
   } else {
     if (s.energy > 90) {
       flash(g, 'excited', 2, 'sparkle')
@@ -428,7 +510,7 @@ export function pet(g: Game): PetResult {
     if (!stillCross) say(g, wasAsleep ? 'Hsss! Who woke me up?!' : 'Hsss! Too much!')
     return 'hiss'
   }
-  if (c.mode === 'eat' || c.mode === 'play' || c.mode === 'hop' || c.goal) {
+  if (['eat', 'play', 'hop', 'box', 'zoomies', 'mellow', 'chase'].includes(c.mode) || c.goal) {
     // busy: a pet still feels nice, but Mallow keeps doing their thing
     if (!hasty) g.stats.happiness = clamp(g.stats.happiness + 4)
     flash(g, 'happy', 1.2, 'heart')
@@ -444,6 +526,149 @@ export function pet(g: Game): PetResult {
   if (c.mode !== 'purr') setMode(g, 'purr')
   c.purrUntil = g.time + PURR_TIME
   return 'purr'
+}
+
+// ---- toys
+const mouseSpot = (from: number) => {
+  // somewhere on the open floor, not right where Mallow already is
+  let x = rand(64, 196)
+  if (Math.abs(x - from - 18) < 30) x = x > 130 ? x - 50 : x + 50
+  return Math.round(x)
+}
+
+export const ownsToy = (g: Game, id: ToyId) => g.owned.includes(id)
+export const catnipReadyIn = (g: Game) => Math.max(0, g.catnipAt + CATNIP_COOLDOWN - Date.now())
+
+/** Why this toy can't be played with right now, or null if it can. */
+export function cantPlay(g: Game, t: Toy): string | null {
+  if (!t.consumable && !ownsToy(g, t.id)) return 'Not yours yet'
+  if (g.cat.mode === 'sleep') return 'Mallow is asleep'
+  if (busy(g)) return 'Mallow is busy'
+  if (g.stats.energy < t.minEnergy) return 'Too tired to play'
+  if (t.id === 'catnip' && catnipReadyIn(g) > 0) return `Ready in ${Math.ceil(catnipReadyIn(g) / 60000)} min`
+  if (t.consumable && g.coins < t.price) return 'Not enough coins'
+  return null
+}
+
+export function buyToy(g: Game, id: ToyId): boolean {
+  const t = toyById(id)!
+  if (t.consumable || ownsToy(g, id) || g.coins < t.price) return false
+  g.coins -= t.price
+  g.owned = [...g.owned, id]
+  g.events.push({ kind: 'note', coins: 0, xp: 0, text: `New toy: ${t.name}!` })
+  return true
+}
+
+export function play(g: Game, id: ToyId): boolean {
+  const t = toyById(id)!
+  const why = cantPlay(g, t)
+  if (why) {
+    if (why === 'Too tired to play') {
+      flash(g, 'sleepy', 2, 'zzz')
+      say(g, 'Too tired to play…')
+    }
+    return false
+  }
+  const c = g.cat
+  c.flash = undefined
+  switch (id) {
+    case 'yarn':
+      c.playToy = 'yarn'
+      goTo(g, PLAY_X, 'play', g.stats.energy > 40)
+      break
+    case 'mouse': {
+      const x = mouseSpot(c.x)
+      g.mouse = { x, tx: x, rounds: 0 }
+      c.playToy = 'mouse'
+      goTo(g, x - 18, 'play', true)
+      break
+    }
+    case 'laser':
+    case 'wand':
+      g.chase = { kind: id, x: c.x, y: FLOOR_Y, has: false, left: CHASE_TIME, catches: 0, armed: true, lx: -99, ly: -99 }
+      setMode(g, 'chase')
+      say(g, id === 'laser' ? 'A red dot?! Mallow is ready…' : 'Mallow spots the feather…', 2)
+      break
+    case 'box':
+      goTo(g, SPOTS.box, 'box')
+      break
+    case 'catnip':
+      g.coins -= t.price
+      g.catnipAt = Date.now()
+      c.targetX = c.x < ROOM_W / 2 ? MAX_X - 10 : MIN_X + 10
+      c.dir = c.targetX > c.x ? 1 : -1
+      setMode(g, 'zoomies')
+      say(g, 'Catnip! Mallow goes WILD!')
+      break
+  }
+  return true
+}
+
+const onFloor = (y: number) => y >= WALL_BOTTOM
+
+function tickChase(g: Game, dt: number) {
+  const c = g.cat
+  const s = g.stats
+  const ch = g.chase
+  if (!ch) return arrive(g)
+  s.energy = clamp(s.energy - 0.6 * dt)
+  s.hunger = clamp(s.hunger - 0.1 * dt)
+  s.happiness = clamp(s.happiness + 0.3 * dt)
+  if (ch.left <= 0 || s.energy < 8) return endChase(g)
+  c.moving = false
+  if (!ch.has) return
+  const laser = ch.kind === 'laser'
+  // a dot up on the wall is out of reach: Mallow just sits under it and stares
+  const tx = Math.max(MIN_X, Math.min(MAX_X, ch.x))
+  const dx = tx - c.x
+  const speed = (laser ? RUN_SPEED * 1.15 : WALK_SPEED * 2.4) * dt
+  if (Math.abs(dx) > 1.5) {
+    c.dir = dx > 0 ? 1 : -1
+    c.x += c.dir * Math.min(Math.abs(dx), speed)
+    c.moving = true
+  }
+  if (!ch.armed && Math.hypot(ch.x - ch.lx, ch.y - ch.ly) > (laser ? 30 : 18)) ch.armed = true
+  const reach = laser ? onFloor(ch.y) && Math.abs(ch.x - c.x) < 5 : Math.abs(ch.x - c.x) < 8 && ch.y > FLOOR_Y - 54
+  if (ch.armed && reach) {
+    ch.armed = false
+    ch.lx = ch.x
+    ch.ly = ch.y
+    ch.catches++
+    s.happiness = clamp(s.happiness + 2)
+    // pounce on the dot; leap up at the feather
+    c.hopH = laser ? 5 : Math.max(4, Math.min(26, FLOOR_Y - 32 - ch.y + 8))
+    c.moving = false
+    setMode(g, 'hop')
+  }
+}
+
+/** Finish a laser or feather round (time up, too tired, or the player stopped). */
+export function endChase(g: Game) {
+  const ch = g.chase
+  if (!ch) return
+  g.chase = undefined
+  g.cat.moving = false
+  const n = ch.catches
+  const paid = Math.min(n, CHASE_MAX_COINS)
+  reward(g, paid, 4 + 2 * paid)
+  if (n === 0) say(g, 'No catches… Mallow looks a bit puzzled.')
+  else if (ch.kind === 'laser') say(g, `${n} pounce${n === 1 ? '' : 's'}! Mallow finally "caught" the dot.`)
+  else say(g, `${n} leap${n === 1 ? '' : 's'}! What an athlete.`)
+  if (g.cat.mode === 'chase' || g.cat.mode === 'hop') arrive(g)
+  flash(g, n > 0 ? 'happy' : 'curious', 2, n > 0 ? 'heart' : 'question')
+}
+
+/** The player points at the room (room pixels), or leaves it (null). */
+export function aim(g: Game, x: number | null, y = 0) {
+  const ch = g.chase
+  if (!ch) return
+  if (x === null) {
+    ch.has = false
+    return
+  }
+  ch.has = true
+  ch.x = x
+  ch.y = ch.kind === 'wand' ? Math.min(y, FLOOR_Y) : y
 }
 
 // ---- kitchen
@@ -551,6 +776,10 @@ export function mood(g: Game): { face: FaceName; why: string } {
   if (m === 'purr') return { face: 'happy', why: 'purring' }
   if (m === 'hiss') return { face: 'grumpy', why: 'annoyed' }
   if (m === 'litter') return { face: 'neutral', why: 'busy in the litter box' }
+  if (m === 'chase') return { face: 'excited', why: g.chase?.kind === 'wand' ? 'eyeing the feather' : 'hunting the red dot' }
+  if (m === 'box') return { face: 'happy', why: 'cozy in the box' }
+  if (m === 'zoomies') return { face: 'excited', why: 'ZOOMIES' }
+  if (m === 'mellow') return { face: 'content', why: 'blissed out' }
   if (s.hunger < LOW) return { face: 'grumpy', why: 'hungry' }
   if (s.clean < LOW) return { face: 'grumpy', why: g.litter > 0 ? 'the litter box is dirty' : 'feeling grubby' }
   if (s.energy < LOW) return { face: 'sleepy', why: 'tired' }
@@ -561,7 +790,7 @@ export function mood(g: Game): { face: FaceName; why: string } {
 
 const ANIM_FOR: Record<Mode, AnimName> = {
   idle: 'idle', walk: 'walk', run: 'run', eat: 'eat', play: 'play', sleep: 'sleep', sad: 'hurt', hop: 'jump',
-  purr: 'purr', hiss: 'hiss', litter: 'idle',
+  purr: 'purr', hiss: 'hiss', litter: 'idle', chase: 'idle', box: 'idle', zoomies: 'run', mellow: 'idle',
 }
 
 export type View = { anim: AnimName; t: number; face: FaceName; mark?: Mark; flip: boolean; x: number; lift: number }
@@ -569,11 +798,13 @@ export type View = { anim: AnimName; t: number; face: FaceName; mark?: Mark; fli
 export function view(g: Game): View {
   const c = g.cat
   const fl = c.flash && c.flash.until > g.time ? c.flash : undefined
-  const face = fl?.face ?? mood(g).face
-  const anim = ANIM_FOR[c.mode]
+  let face = fl?.face ?? mood(g).face
+  let anim = ANIM_FOR[c.mode]
+  if (c.mode === 'chase' && c.moving) anim = g.chase?.kind === 'laser' ? 'run' : 'walk'
+  if (c.mode === 'zoomies') face = Math.floor(c.modeT * 2) % 3 === 2 ? 'blep' : 'excited'
   // sitting poses face the viewer; only side poses turn around
   const sideways = anim === 'walk' || anim === 'run' || anim === 'jump'
-  const lift = c.mode === 'hop' ? Math.round(Math.sin(Math.PI * Math.min(1, c.modeT / HOP_TIME)) * 10) : 0
+  const lift = c.mode === 'hop' ? Math.round(Math.sin(Math.PI * Math.min(1, c.modeT / HOP_TIME)) * (c.hopH ?? 10)) : 0
   let mark = fl?.mark
   if (!mark && c.mode === 'idle') mark = MOOD_MARK[face as keyof typeof MOOD_MARK]
   return { anim, t: c.modeT, face, mark, flip: sideways && c.dir < 0, x: c.x, lift }

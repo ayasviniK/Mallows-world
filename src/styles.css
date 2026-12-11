@@ -291,6 +291,38 @@ kbd {
   .coins-tag { margin-left: 0; }
 }
 
+/* ---------- toy box + mini-games ---------- */
+.food.locked { background: #efe4d8; }
+.toy-tag {
+  position: absolute; bottom: -7px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  font-family: var(--pixel); font-size: 10px; padding: 0 5px; border-radius: 5px;
+  background: var(--paper); border: 2px solid var(--ink-deep);
+}
+.toy-tag.mini-game { background: var(--gold); }
+.toy-tag.one-use { background: #bfe0a8; }
+.toy-tag.room-item { background: #d4e4f2; }
+.fx-coins { background: #f6e2a8; }
+.scene.aiming { touch-action: none; }
+.scene.aiming.laser { cursor: crosshair; }
+.scene.aiming.wand { cursor: grab; }
+.chase-hud {
+  position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+  max-width: calc(100% - 16px); padding: 5px 6px 5px 10px; z-index: 2;
+  background: var(--cream); color: var(--ink); border: 3px solid var(--ink-deep); border-radius: 12px;
+  box-shadow: 0 3px 0 var(--ink-deep); font-size: 13px;
+}
+.chase-hud b { font-family: var(--pixel); font-size: 16px; }
+.chase-time, .chase-score {
+  font-family: var(--num); font-weight: 800; padding: 1px 8px; border-radius: 999px; background: #efe1d1;
+}
+.chase-score { background: var(--gold); }
+.chase-hud button {
+  cursor: pointer; padding: 3px 12px; border-radius: 8px; font-family: var(--pixel);
+  background: var(--pink); border: 2px solid var(--ink-deep);
+}
+.chase-hint { flex-basis: 100%; text-align: center; font-size: 12px; opacity: .8; }
+
 /* ---------- smaller screens ---------- */
 @media (max-width: 1000px) {
   .dock-main small, .dock-main kbd { display: none; }
@@ -318,6 +350,7 @@ kbd {
 /* phones held upright: the chips go under the room in a 2x2 grid */
 @media (max-width: 760px) and (orientation: portrait) {
   .chips { position: static; margin-top: 8px; grid-template-columns: 1fr 1fr; pointer-events: auto; }
+  .chase-hud { position: static; transform: none; margin: 8px auto 0; width: 100%; max-width: none; }
   .chip { background: var(--plum-2); }
 }
 @media (max-width: 520px) {
@@ -345,6 +378,8 @@ kbd {
   .chip-icon .icon { max-width: 20px; }
   .chip-label { display: none; }
   .chip-num { font-size: 13px; }
+  .chase-hint { display: none; }
+  .chase-hud { bottom: 8px; padding: 2px 4px 2px 8px; gap: 5px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
