@@ -7,13 +7,24 @@ import {
   FLOOR_Y, ROOM_W, act, isAsleep, isBusy, load, message, mood, pet, reset, save, tick, view,
   type Action, type Game,
 } from './game'
+import { hiss, isMuted, purr, setMuted } from './sound'
 
 const FW = 44
 const FH = 32
 const SLEEP_LIFT = 2 // sleeping Mallow sinks into the cushion
 
-/** Largest whole-number scale that fits the window, so pixels are never resized unevenly. */
-const fitScale = () => Math.max(2, Math.min(5, Math.floor((window.innerWidth - 40) / ROOM_W)))
+const BORDER = 8 // frame border, both sides
+
+/**
+ * Fit the room into the space it has. Normally the largest whole-number scale, so every pixel is
+ * the same size. On screens too small for 2x, draw at 2x and let CSS shrink it evenly (still pixelated).
+ */
+function fit(w: number, h: number) {
+  const s = Math.floor(Math.min((w - BORDER) / ROOM_W, (h - BORDER) / ROOM_H))
+  if (s >= 2) return { scale: Math.min(s, 8), cssW: ROOM_W * Math.min(s, 8) }
+  const cssW = Math.max(120, Math.floor(Math.min(w - BORDER, ((h - BORDER) * ROOM_W) / ROOM_H)))
+  return { scale: 2, cssW }
+}
 
 function catBox(g: Game) {
   const v = view(g)
@@ -123,15 +134,21 @@ const KEYS: Record<string, Action> = { f: 'feed', p: 'play', s: 'sleep' }
 export default function App() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<Game>(load())
-  const [scale, setScale] = useState(fitScale)
+  const stage = useRef<HTMLDivElement>(null)
+  const [{ scale, cssW }, setFit] = useState({ scale: 2, cssW: ROOM_W * 2 })
+  const [muted, setMutedState] = useState(isMuted)
   const [, rerender] = useState(0)
   // dev-only handle so automated checks can read stats and find the cat
   if (import.meta.env.DEV) (window as unknown as { mallow: typeof game }).mallow = game
 
   useEffect(() => {
-    const onResize = () => setScale(fitScale())
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
+    const el = stage.current!
+    const ro = new ResizeObserver(() => {
+      const next = fit(el.clientWidth, el.clientHeight)
+      setFit((cur) => (cur.scale === next.scale && cur.cssW === next.cssW ? cur : next))
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
   }, [])
 
   // game loop
@@ -192,38 +209,63 @@ export default function App() {
     const lx = ((e.clientX - r.left) / r.width) * ROOM_W
     const ly = ((e.clientY - r.top) / r.height) * ROOM_H
     if (hitsCat(g, lx, ly)) {
-      pet(g)
+      const r = pet(g)
+      if (r === 'purr') purr()
+      else if (r === 'hiss') hiss()
       rerender((n) => n + 1)
     }
   }
+
+  const cssH = Math.round((cssW * ROOM_H) / ROOM_W)
 
   return (
     <main className="app">
       <header className="title">
         <h1>Mallow</h1>
         <p>a little silly · a little lazy · a lot of love</p>
+        <div className="corner">
+          <button
+            onClick={() => {
+              setMuted(!muted)
+              setMutedState(!muted)
+            }}
+            aria-pressed={!muted}
+          >
+            sound {muted ? 'off' : 'on'}
+          </button>
+          <button
+            onClick={() => {
+              if (confirm('Start over with a fresh Mallow? Saved progress will be cleared.')) game.current = reset()
+            }}
+          >
+            reset
+          </button>
+        </div>
       </header>
 
-      <div className="frame" style={{ width: ROOM_W * scale + 8 }}>
-        <canvas
-          ref={canvas}
-          width={ROOM_W * scale}
-          height={ROOM_H * scale}
-          className="pixel scene"
-          onClick={onCanvasClick}
-          aria-label="Mallow's room. Click Mallow to pet."
-        />
+      <div className="stage" ref={stage}>
+        <div className="frame">
+          <canvas
+            ref={canvas}
+            width={ROOM_W * scale}
+            height={ROOM_H * scale}
+            style={{ width: cssW, height: cssH }}
+            className="pixel scene"
+            onClick={onCanvasClick}
+            aria-label="Mallow's room. Tap Mallow to pet; don't overdo it."
+          />
+        </div>
       </div>
 
-      <section className="card" style={{ width: Math.min(ROOM_W * scale + 8, 640) }}>
+      <section className="card" style={{ width: Math.min(cssW + BORDER, 900) }}>
         <div className="mood-row">
           <div className="portrait"><PixelIcon sprite={portrait(v.face)} scale={2} label={`Mallow looks ${v.face}`} /></div>
-          <div>
+          <div className="mood-col">
             <p className="mood-text">
               Mallow feels <b>{m.face}</b>
             </p>
             <p className={`bubble${msg ? '' : ' quiet'}`} aria-live="polite">
-              {msg || `${m.why[0].toUpperCase()}${m.why.slice(1)}. Click Mallow to pet!`}
+              {msg || `${m.why[0].toUpperCase()}${m.why.slice(1)}. Tap Mallow to pet!`}
             </p>
           </div>
         </div>
@@ -239,22 +281,13 @@ export default function App() {
             <PixelIcon sprite={bowlSprite(true)} scale={2} /> Feed <kbd>F</kbd>
           </button>
           <button onClick={() => doAct('play')} disabled={busy}>
-            <PixelIcon sprite={YARN} scale={2} /> Play with yarn <kbd>P</kbd>
+            <PixelIcon sprite={YARN} scale={2} /> Play <kbd>P</kbd>
           </button>
           <button onClick={() => doAct('sleep')} disabled={busy && !asleep}>
             <PixelIcon sprite={MARKS.zzz} scale={2} /> {asleep ? 'Wake up' : 'Sleep'} <kbd>S</kbd>
           </button>
         </div>
       </section>
-
-      <button
-        className="reset"
-        onClick={() => {
-          if (confirm('Start over with a fresh Mallow? Saved progress will be cleared.')) game.current = reset()
-        }}
-      >
-        reset save
-      </button>
     </main>
   )
 }

@@ -380,12 +380,13 @@ const MOUTH_WIDE = ['__pp__', 'ommmmo', '_oooo_']
 const MOUTH_DOT = ['__pp__', '__oo__', '______']
 const MOUTH_FROWN = ['__pp__', '__oo__', '_o__o_']
 const MOUTH_BLEP = ['__pp__', '_o__o_', '__mm__']
+const MOUTH_HISS = ['__pp__', 'oooooo', 'owmmwo', '_oooo_'] // open mouth, little white fangs
 
 /** Moods the game can be in. */
 export type Expression = 'neutral' | 'happy' | 'curious' | 'sleepy' | 'grumpy' | 'excited' | 'blep'
 export const EXPRESSIONS: Expression[] = ['neutral', 'happy', 'curious', 'sleepy', 'grumpy', 'excited', 'blep']
 /** Faces also include a few that only animations use. */
-export type FaceName = Expression | 'sad' | 'chomp'
+export type FaceName = Expression | 'sad' | 'chomp' | 'content' | 'hiss'
 
 type Face = { eyes: string[]; eyeY: number; mirrorRight?: boolean; mouth: string[] }
 const FACES: Record<FaceName, Face> = {
@@ -398,9 +399,11 @@ const FACES: Record<FaceName, Face> = {
   blep: { eyes: EYE_OPEN, eyeY: 10, mouth: MOUTH_BLEP },
   sad: { eyes: EYE_SAD, eyeY: 8, mirrorRight: true, mouth: MOUTH_FROWN },
   chomp: { eyes: EYE_ARC, eyeY: 10, mouth: MOUTH_SMILE },
+  content: { eyes: EYE_ARC, eyeY: 10, mouth: MOUTH_SMILE },
+  hiss: { eyes: EYE_GRUMPY, eyeY: 9, mirrorRight: true, mouth: MOUTH_HISS },
 }
 // Faces whose eyes are already closed don't blink.
-const NO_BLINK: FaceName[] = ['happy', 'sleepy', 'chomp']
+const NO_BLINK: FaceName[] = ['happy', 'sleepy', 'chomp', 'content']
 
 function headWith(face: FaceName, blink: boolean): Sprite {
   const f = FACES[face]
@@ -415,11 +418,11 @@ function headWith(face: FaceName, blink: boolean): Sprite {
 }
 
 // ============================================================================ animations
-type Frame = { body: Sprite; hx: number; hy: number; headOnTop?: boolean; blink?: boolean }
+type Frame = { body: Sprite; hx: number; hy: number; headOnTop?: boolean; blink?: boolean; dx?: number } // dx shakes the whole frame
 type Anim = { fps: number; frames: Frame[]; face?: FaceName; mark?: Mark }
 
-export type AnimName = 'idle' | 'walk' | 'run' | 'jump' | 'sleep' | 'eat' | 'play' | 'hurt'
-export const ANIM_NAMES: AnimName[] = ['idle', 'walk', 'run', 'jump', 'sleep', 'eat', 'play', 'hurt']
+export type AnimName = 'idle' | 'walk' | 'run' | 'jump' | 'sleep' | 'eat' | 'play' | 'hurt' | 'purr' | 'hiss'
+export const ANIM_NAMES: AnimName[] = ['idle', 'walk', 'run', 'jump', 'sleep', 'eat', 'play', 'hurt', 'purr', 'hiss']
 
 const sit = (hy: number, blink = false): Frame => ({ body: SIT, hx: 7, hy, blink })
 const side = (body: Sprite, hy: number): Frame => ({ body, hx: 12, hy, headOnTop: true })
@@ -448,6 +451,10 @@ export const ANIMS: Record<AnimName, Anim> = {
     ],
   },
   hurt: { fps: 2, face: 'sad', mark: 'gloom', frames: [{ ...sit(2), headOnTop: true }, { ...sit(3), headOnTop: true }] },
+  // purring: eyes closed, a gentle 1px rumble with a slow breath
+  purr: { fps: 10, face: 'content', mark: 'purr', frames: [sit(1), { ...sit(1), dx: 1 }, sit(1), { ...sit(1), dx: 1 }, sit(2), { ...sit(2), dx: 1 }, sit(2), { ...sit(2), dx: 1 }] },
+  // hissing: puffed up and shaking
+  hiss: { fps: 14, face: 'hiss', mark: 'anger', frames: [sit(1), { ...sit(1), dx: 1 }, { ...sit(1), dx: -1 }, { ...sit(1), dx: 1 }] },
 }
 
 const frameCache = new Map<string, Sprite>()
@@ -467,12 +474,13 @@ export function frameSprite(anim: AnimName, i: number, face: FaceName): Sprite {
   if (s) return s
   s = { w: f.body.w, h: f.body.h, px: new Uint8Array(f.body.w * f.body.h) }
   const head = headWith(useFace, !!f.blink)
+  const dx = f.dx ?? 0
   if (f.headOnTop) {
-    stamp(s, f.body, 0, 0)
-    stamp(s, head, f.hx, f.hy)
+    stamp(s, f.body, dx, 0)
+    stamp(s, head, f.hx + dx, f.hy)
   } else {
-    stamp(s, head, f.hx, f.hy)
-    stamp(s, f.body, 0, 0)
+    stamp(s, head, f.hx + dx, f.hy)
+    stamp(s, f.body, dx, 0)
   }
   frameCache.set(key, s)
   return s
@@ -483,7 +491,7 @@ export const animFps = (anim: AnimName) => ANIMS[anim].fps
 
 // ============================================================================ marks
 // Small doodles drawn beside the head, like the ones on the sheet.
-export type Mark = 'heart' | 'question' | 'zzz' | 'anger' | 'sparkle' | 'gloom'
+export type Mark = 'heart' | 'question' | 'zzz' | 'anger' | 'sparkle' | 'gloom' | 'purr'
 export const MARKS: Record<Mark, Sprite> = {
   heart: parse(['.oo.oo.', 'ommommo', 'ommmmmo', '.ommmo.', '..omo..', '...o...']),
   question: parse(['.ooo.', 'o...o', '...o.', '..o..', '..o..', '.....', '..o..']),
@@ -491,6 +499,7 @@ export const MARKS: Record<Mark, Sprite> = {
   anger: parse(['.m.m.', 'mm.mm', '.....', 'mm.mm', '.m.m.']),
   sparkle: parse(['..R..', '..R..', 'RRwRR', '..R..', '..R..']),
   gloom: parse(['o.o.o', 'o.o.o', 'o.o.o', '..o..']),
+  purr: parse(['.mm....', 'm..m.m.', '....m..', '.......', '..mm...', '.m..m.m', '.....m.']),
 }
 export const MOOD_MARK: Partial<Record<Expression, Mark>> = {
   happy: 'heart',

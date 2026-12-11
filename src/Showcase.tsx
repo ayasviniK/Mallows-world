@@ -71,7 +71,7 @@ function ContactSheet({ mood }: { mood: Expression }) {
 export default function Showcase() {
   const [mood, setMood] = useState<Expression>('neutral')
   return (
-    <main className="app">
+    <main className="app showcase">
       <h1>Mallow · animations</h1>
       <label className="mood">
         mood{' '}

@@ -5,7 +5,7 @@ import { FLOOR_Y, PLAY_X, ROOM_W, SPOTS } from './room'
 
 export type Stats = { hunger: number; energy: number; happiness: number } // 0-100, higher is better
 export type Action = 'feed' | 'play' | 'sleep'
-type Mode = 'idle' | 'walk' | 'run' | 'eat' | 'play' | 'sleep' | 'sad' | 'hop'
+type Mode = 'idle' | 'walk' | 'run' | 'eat' | 'play' | 'sleep' | 'sad' | 'hop' | 'purr' | 'hiss'
 
 export type Game = {
   stats: Stats
@@ -19,6 +19,8 @@ export type Game = {
     idleFor: number
     flash?: { face: FaceName; mark?: Mark; until: number } // short reaction face (pet, refusals, quirks)
     nextQuirk: number
+    purrUntil: number
+    taps: number[] // recent pet times, to notice rapid tapping
   }
   msg?: { text: string; until: number }
   bowlFull: boolean
@@ -38,6 +40,10 @@ const EAT_TIME = 3
 const PLAY_TIME = 4
 const HOP_TIME = 4 / 6 // 4 jump frames at 6 fps
 const SAD_TIME = 4
+const PURR_TIME = 2.5 // each pet keeps the purr going this long
+const HISS_TIME = 1.4
+const ANNOY_TAPS = 4 // this many taps...
+const ANNOY_WINDOW = 2 // ...within this many seconds is too much
 const LOW = 25
 
 const clamp = (v: number) => Math.max(0, Math.min(100, v))
@@ -46,7 +52,7 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a)
 export function newGame(): Game {
   return {
     stats: { hunger: 80, energy: 80, happiness: 80 },
-    cat: { x: 92, dir: 1, mode: 'idle', modeT: 0, targetX: ROOM_W / 2, idleFor: 2, nextQuirk: rand(10, 20) },
+    cat: { x: 92, dir: 1, mode: 'idle', modeT: 0, targetX: ROOM_W / 2, idleFor: 2, nextQuirk: rand(10, 20), purrUntil: 0, taps: [] },
     bowlFull: false,
     time: 0,
   }
@@ -131,7 +137,7 @@ function arrive(g: Game) {
   }
 }
 
-const busy = (g: Game) => g.cat.goal !== undefined || ['eat', 'play', 'sleep'].includes(g.cat.mode)
+const busy = (g: Game) => g.cat.goal !== undefined || ['eat', 'play', 'sleep', 'hop', 'hiss'].includes(g.cat.mode)
 
 export function tick(g: Game, dt: number) {
   dt = Math.min(dt, 0.25) // tab switches shouldn't teleport the cat
@@ -171,7 +177,7 @@ export function tick(g: Game, dt: number) {
       s.happiness = clamp(s.happiness + (24 / PLAY_TIME) * dt)
       s.energy = clamp(s.energy - (14 / PLAY_TIME) * dt)
       s.hunger = clamp(s.hunger - (4 / PLAY_TIME) * dt)
-      if (c.modeT >= PLAY_TIME) arrive(g)
+      if (c.modeT >= PLAY_TIME) setMode(g, 'hop') // a happy little hop to finish
       break
     case 'sleep':
       s.energy = clamp(s.energy + 5 * dt)
@@ -185,6 +191,17 @@ export function tick(g: Game, dt: number) {
       break
     case 'sad':
       if (c.modeT >= SAD_TIME) arrive(g)
+      break
+    case 'purr':
+      if (g.time >= c.purrUntil) arrive(g)
+      break
+    case 'hiss':
+      // after the hiss, stomp off somewhere else, still cross
+      if (c.modeT >= HISS_TIME) {
+        flash(g, 'grumpy', 4, 'anger')
+        const away = c.x < ROOM_W / 2 ? rand(c.x + 50, MAX_X) : rand(MIN_X, c.x - 50)
+        goTo(g, away)
+      }
       break
     case 'idle':
       if (s.energy < 6) {
@@ -240,18 +257,45 @@ export function act(g: Game, a: Action) {
   }
 }
 
-export function pet(g: Game) {
+export type PetResult = 'purr' | 'hiss' | 'asleep' | 'happy'
+
+/** A tap on Mallow. Gentle pets make Mallow purr; rapid tapping makes Mallow hiss and stomp off. */
+export function pet(g: Game): PetResult {
   const c = g.cat
-  if (c.mode === 'sleep') {
-    g.stats.happiness = clamp(g.stats.happiness + 2)
-    return say(g, 'Purr… (still asleep)')
+  c.taps = c.taps.filter((t) => g.time - t < ANNOY_WINDOW)
+  const sinceLast = c.taps.length ? g.time - c.taps[c.taps.length - 1] : Infinity
+  c.taps.push(g.time)
+  const hasty = sinceLast < 0.5 // jabs in quick succession don't count as affection
+  const stillCross = c.mode === 'hiss' || (c.flash?.face === 'grumpy' && c.flash.until > g.time && c.flash.mark === 'anger')
+
+  if (c.mode === 'sleep' && c.taps.length < ANNOY_TAPS) {
+    if (!hasty) g.stats.happiness = clamp(g.stats.happiness + 2)
+    say(g, 'Purr… (still asleep)')
+    return 'asleep'
   }
-  g.stats.happiness = clamp(g.stats.happiness + 8)
-  flash(g, 'happy', 1.5, 'heart')
-  if ((c.mode === 'idle' || c.mode === 'walk' || c.mode === 'sad') && !c.goal) {
-    if (g.stats.happiness >= 70 && g.stats.energy >= 30) setMode(g, 'hop')
-    else arrive(g)
+  if (stillCross || c.taps.length >= ANNOY_TAPS) {
+    const wasAsleep = c.mode === 'sleep'
+    c.taps = []
+    c.goal = undefined
+    g.bowlFull = c.mode === 'eat' ? false : g.bowlFull
+    g.stats.happiness = clamp(g.stats.happiness - (stillCross ? 4 : 10))
+    c.flash = undefined
+    setMode(g, 'hiss')
+    if (!stillCross) say(g, wasAsleep ? 'Hsss! Who woke me up?!' : 'Hsss! Too much!')
+    return 'hiss'
   }
+  if (c.mode === 'eat' || c.mode === 'play' || c.mode === 'hop' || c.goal) {
+    // busy: a pet still feels nice, but Mallow keeps doing their thing
+    if (!hasty) g.stats.happiness = clamp(g.stats.happiness + 4)
+    flash(g, 'happy', 1.2, 'heart')
+    return 'happy'
+  }
+  // a longer purr gives a little less each time, so spamming isn't the best way to cheer Mallow up
+  if (!hasty) g.stats.happiness = clamp(g.stats.happiness + (c.mode === 'purr' ? 4 : 8))
+  c.flash = undefined
+  if (c.mode !== 'purr') setMode(g, 'purr')
+  c.purrUntil = g.time + PURR_TIME
+  return 'purr'
 }
 
 // ---- mood + view
@@ -261,6 +305,8 @@ export function mood(g: Game): { face: FaceName; why: string } {
   if (m === 'sleep') return { face: 'sleepy', why: 'asleep' }
   if (m === 'eat') return { face: 'happy', why: 'eating' }
   if (m === 'play' || m === 'run' || m === 'hop') return { face: 'excited', why: 'playing' }
+  if (m === 'purr') return { face: 'happy', why: 'purring' }
+  if (m === 'hiss') return { face: 'grumpy', why: 'annoyed' }
   if (s.hunger < LOW) return { face: 'grumpy', why: 'hungry' }
   if (s.energy < LOW) return { face: 'sleepy', why: 'tired' }
   if (s.happiness < 20) return { face: 'sad', why: 'lonely' }
@@ -270,6 +316,7 @@ export function mood(g: Game): { face: FaceName; why: string } {
 
 const ANIM_FOR: Record<Mode, AnimName> = {
   idle: 'idle', walk: 'walk', run: 'run', eat: 'eat', play: 'play', sleep: 'sleep', sad: 'hurt', hop: 'jump',
+  purr: 'purr', hiss: 'hiss',
 }
 
 export type View = { anim: AnimName; t: number; face: FaceName; mark?: Mark; flip: boolean; x: number; lift: number }
