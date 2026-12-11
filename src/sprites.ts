@@ -37,6 +37,66 @@ export function stamp(target: Sprite, s: Sprite, ox: number, oy: number) {
 // Bodies are 44x32 frames; the head is placed on top (or under, for sitting poses
 // where the collar should overlap the chin).
 
+// licking a paw held under the chin (toe beans showing)
+const GROOM = parse([
+  '....oo......................................',
+  '...oCCo.....................................',
+  '...oCLo.....................................',
+  '...oLMD.............oooooo..................',
+  '...oMDDo...........oCCCCCCo.................',
+  '...oDDDDo..okkkkkkooCpCpCpookkkkkko.........',
+  '....oDDDDDo.oDDCCCCoCCbbCCoCCCCDDo..........',
+  '...oDDDDDDDDoDDDCCCCooooooccoCDDDo..........',
+  '...oMDDDDDDDoDDDCCCCCowsoocccoDDDo..........',
+  '...oDDDDDDDDoDDDDCCCCCooCocccoDDDo..........',
+  '....oDDDDDDDoDDDDDCCCCCCCCCCoDDDDo..........',
+  '....oDDDDDDDoDDDDDoCCCCCCCCCoDDDDo..........',
+  '.....oDDDDDDoDDDDDoCCCcCCCCCoDDDDo..........',
+  '......oDDDDDoDDDDDoCCCoCCCCCoDDDDo..........',
+  '.......ooooooMDDDoCCCCoCCCCCoDDDMo..........',
+  '.............ooooooCcCooooooooooo...........',
+  '..................ooooo.....................',
+], 15)
+// kneading: front paws take turns pressing
+const KNEAD_A = parse([
+  '....oo......................................',
+  '...oCCo.....................................',
+  '...oCLo.....................................',
+  '...oLMD.....................................',
+  '...oMDDo...........oo....oo.................',
+  '...oDDDDo..okkkkkkoKKooooKKokkkkkko.........',
+  '....oDDDDDo.oDDCCCCooCooCooCCCCDDo..........',
+  '...oDDDDDDDDoDDDCCCCCossoCCCCCDDDo..........',
+  '...oMDDDDDDDoDDDCCCCCowsoCCCCCDDDo..........',
+  '...oDDDDDDDDoDDDDCCCCCooCCCCCDDDDo..........',
+  '....oDDDDDDDoDDDDDoCCCcCCCCCDDDDDo..........',
+  '....oDDDDDDDoDDDDDoCCCoCCCCoDDDDDo..........',
+  '.....oDDDDDDoDDDDDCCCCocCCCoDDDDDo..........',
+  '......oDDDDDoDDDDDoCcCCoCCCoDDDDDo..........',
+  '.......ooooooMDDDoooooooCCCCoDDDMo..........',
+  '.............ooooo.....ooCCcCoooo...........',
+  '.......................ooooo................',
+], 15)
+const KNEAD_B = parse([
+  '....oo......................................',
+  '...oCCo.....................................',
+  '...oCLo.....................................',
+  '...oLMD.....................................',
+  '...oMDDo...........oo....oo.................',
+  '...oDDDDo..okkkkkkoKKooooKKokkkkkko.........',
+  '....oDDDDDo.oDDCCCCooCooCooCCCCDDo..........',
+  '...oDDDDDDDDoDDDCCCCCossoCCCCCDDDo..........',
+  '...oMDDDDDDDoDDDCCCCCowsoCCCCCDDDo..........',
+  '...oDDDDDDDDoDDDDCCCCCooCCCCCDDDDo..........',
+  '....oDDDDDDDoDDDDDCCCCCcCCCoDDDDDo..........',
+  '....oDDDDDDDoDDDDDoCCCCoCCCoDDDDDo..........',
+  '.....oDDDDDDoDDDDDoCCCcoCCCCDDDDDo..........',
+  '......oDDDDDoDDDDDoCCCoooCCcDDDDDo..........',
+  '.......ooooooMDDDoCCCCoooooooDDDMo..........',
+  '.............ooooooCcCC.....Coooo...........',
+  '..................ooooo.....................',
+], 15)
+
 // 32x20 front-facing head, face left blank. Faces are stamped on (see FACES).
 const HEAD = parse([
   '....oo....................oo....',
@@ -381,12 +441,14 @@ const MOUTH_DOT = ['__pp__', '__oo__', '______']
 const MOUTH_FROWN = ['__pp__', '__oo__', '_o__o_']
 const MOUTH_BLEP = ['__pp__', '_o__o_', '__mm__']
 const MOUTH_HISS = ['__pp__', 'oooooo', 'owmmwo', '_oooo_'] // open mouth, little white fangs
+const MOUTH_YAWN = ['__pp__', 'oooooo', 'ommmmo', 'ommmmo', '_oooo_']
+const MOUTH_MEOW = ['__pp__', '_oooo_', '_ommo_', '__oo__']
 
 /** Moods the game can be in. */
 export type Expression = 'neutral' | 'happy' | 'curious' | 'sleepy' | 'grumpy' | 'excited' | 'blep'
 export const EXPRESSIONS: Expression[] = ['neutral', 'happy', 'curious', 'sleepy', 'grumpy', 'excited', 'blep']
 /** Faces also include a few that only animations use. */
-export type FaceName = Expression | 'sad' | 'chomp' | 'content' | 'hiss'
+export type FaceName = Expression | 'sad' | 'chomp' | 'content' | 'hiss' | 'groom' | 'lick' | 'yawn' | 'meow'
 
 type Face = { eyes: string[]; eyeY: number; mirrorRight?: boolean; mouth: string[] }
 const FACES: Record<FaceName, Face> = {
@@ -401,9 +463,13 @@ const FACES: Record<FaceName, Face> = {
   chomp: { eyes: EYE_ARC, eyeY: 10, mouth: MOUTH_SMILE },
   content: { eyes: EYE_ARC, eyeY: 10, mouth: MOUTH_SMILE },
   hiss: { eyes: EYE_GRUMPY, eyeY: 9, mirrorRight: true, mouth: MOUTH_HISS },
+  groom: { eyes: EYE_SHUT, eyeY: 10, mouth: MOUTH_BLEP },
+  lick: { eyes: EYE_SHUT, eyeY: 10, mouth: MOUTH_SMILE },
+  yawn: { eyes: EYE_SHUT, eyeY: 10, mouth: MOUTH_YAWN },
+  meow: { eyes: EYE_OPEN, eyeY: 10, mouth: MOUTH_MEOW },
 }
 // Faces whose eyes are already closed don't blink.
-const NO_BLINK: FaceName[] = ['happy', 'sleepy', 'chomp', 'content']
+const NO_BLINK: FaceName[] = ['happy', 'sleepy', 'chomp', 'content', 'groom', 'lick', 'yawn']
 
 export function headWith(face: FaceName, blink: boolean): Sprite {
   const f = FACES[face]
@@ -418,11 +484,11 @@ export function headWith(face: FaceName, blink: boolean): Sprite {
 }
 
 // ============================================================================ animations
-export type Frame = { body: Sprite; hx: number; hy: number; headOnTop?: boolean; blink?: boolean; dx?: number } // dx shakes the whole frame
+export type Frame = { body: Sprite; hx: number; hy: number; headOnTop?: boolean; blink?: boolean; dx?: number; face?: FaceName } // dx shakes the whole frame
 type Anim = { fps: number; frames: Frame[]; face?: FaceName; mark?: Mark }
 
-export type AnimName = 'idle' | 'walk' | 'run' | 'jump' | 'sleep' | 'eat' | 'play' | 'hurt' | 'purr' | 'hiss'
-export const ANIM_NAMES: AnimName[] = ['idle', 'walk', 'run', 'jump', 'sleep', 'eat', 'play', 'hurt', 'purr', 'hiss']
+export type AnimName = 'idle' | 'walk' | 'run' | 'jump' | 'sleep' | 'eat' | 'play' | 'hurt' | 'purr' | 'hiss' | 'groom' | 'yawn' | 'knead'
+export const ANIM_NAMES: AnimName[] = ['idle', 'walk', 'run', 'jump', 'sleep', 'eat', 'play', 'hurt', 'purr', 'hiss', 'groom', 'yawn', 'knead']
 
 const sit = (hy: number, blink = false): Frame => ({ body: SIT, hx: 7, hy, blink })
 const side = (body: Sprite, hy: number): Frame => ({ body, hx: 12, hy, headOnTop: true })
@@ -455,11 +521,20 @@ export const ANIMS: Record<AnimName, Anim> = {
   purr: { fps: 10, face: 'content', mark: 'purr', frames: [sit(1), { ...sit(1), dx: 1 }, sit(1), { ...sit(1), dx: 1 }, sit(2), { ...sit(2), dx: 1 }, sit(2), { ...sit(2), dx: 1 }] },
   // hissing: puffed up and shaking
   hiss: { fps: 14, face: 'hiss', mark: 'anger', frames: [sit(1), { ...sit(1), dx: 1 }, { ...sit(1), dx: -1 }, { ...sit(1), dx: 1 }] },
+  // licking a paw: tongue on the paw, then a little bob
+  groom: { fps: 3, frames: [{ body: GROOM, hx: 7, hy: 0, face: 'groom' }, { body: GROOM, hx: 7, hy: 1, face: 'lick' }] },
+  // a big yawn, head tipped back
+  yawn: {
+    fps: 2,
+    frames: [{ ...sit(1), face: 'neutral' }, { ...sit(0), face: 'yawn' }, { ...sit(0), face: 'yawn' }, { ...sit(0), face: 'yawn' }, { ...sit(1), face: 'content' }],
+  },
+  // making biscuits, purring
+  knead: { fps: 3, face: 'content', mark: 'purr', frames: [{ body: KNEAD_A, hx: 7, hy: 1 }, { body: KNEAD_B, hx: 7, hy: 2 }] },
 }
 
 /** Which way each body faces, so clothes know where the torso is. */
 export const BODY_KIND = new Map<Sprite, 'sit' | 'side' | 'sleep'>([
-  ...[SIT, PLAY_UP, PLAY_SWIPE, PLAY_TAP].map((b) => [b, 'sit'] as const),
+  ...[SIT, PLAY_UP, PLAY_SWIPE, PLAY_TAP, GROOM, KNEAD_A, KNEAD_B].map((b) => [b, 'sit'] as const),
   ...[WALK_A, WALK_PASS, WALK_B, RUN_REACH, RUN_GATHER, CROUCH].map((b) => [b, 'side'] as const),
   ...[SLEEP_A, SLEEP_B].map((b) => [b, 'sleep'] as const),
 ])
@@ -474,7 +549,7 @@ export function frameSprite(anim: AnimName, i: number, face: FaceName): Sprite {
   const a = ANIMS[anim]
   i = ((i % a.frames.length) + a.frames.length) % a.frames.length
   const f = a.frames[i]
-  let useFace = a.face ?? face
+  let useFace = f.face ?? a.face ?? face
   if (anim === 'eat' && i % 2 === 1) useFace = 'chomp'
   const key = `${anim}:${i}:${useFace}`
   let s = frameCache.get(key)
@@ -498,7 +573,7 @@ export const animFps = (anim: AnimName) => ANIMS[anim].fps
 
 // ============================================================================ marks
 // Small doodles drawn beside the head, like the ones on the sheet.
-export type Mark = 'heart' | 'question' | 'zzz' | 'anger' | 'sparkle' | 'gloom' | 'purr'
+export type Mark = 'heart' | 'question' | 'zzz' | 'anger' | 'sparkle' | 'gloom' | 'purr' | 'note'
 export const MARKS: Record<Mark, Sprite> = {
   heart: parse(['.oo.oo.', 'ommommo', 'ommmmmo', '.ommmo.', '..omo..', '...o...']),
   question: parse(['.ooo.', 'o...o', '...o.', '..o..', '..o..', '.....', '..o..']),
@@ -507,6 +582,7 @@ export const MARKS: Record<Mark, Sprite> = {
   sparkle: parse(['..R..', '..R..', 'RRwRR', '..R..', '..R..']),
   gloom: parse(['o.o.o', 'o.o.o', 'o.o.o', '..o..']),
   purr: parse(['.mm....', 'm..m.m.', '....m..', '.......', '..mm...', '.m..m.m', '.....m.']),
+  note: parse(['..ooo', '..o.o', '..o..', 'ooo..', 'ooo..']),
 }
 export const MOOD_MARK: Partial<Record<Expression, Mark>> = {
   happy: 'heart',
@@ -956,3 +1032,43 @@ const TOY_CATNIP = parse([
   '..oo..oo....',
 ])
 export const TOY_ICONS = { yarn: YARN, laser: TOY_LASER, wand: TOY_WAND, mouse: TOY_MOUSE, box: TOY_BOX, catnip: TOY_CATNIP }
+
+// ============================================================================ life
+export const BIRD = [parse([
+  '.....ooo.',
+  '....ojojE',
+  'oo.ojjjEo',
+  'ojojjjEEo',
+  '.ojjjjEo.',
+  '...o.o...',
+]), parse([
+  '..o......',
+  '..oj.ooo.',
+  'o.ojojojE',
+  'ojojjjjEo',
+  '.ojjjjEo.',
+  '..oooo...',
+])]
+export const BOOK_FALLEN = parse([
+  'oooooooooooo',
+  'oJJJJJJJJJJo',
+  'oJwwwJJJJJJo',
+  'ojjjjjjjjjjo',
+  'oooooooooooo',
+])
+export const HAIRBALL = parse([
+  '..ooooo..',
+  '.oMDMDMo.',
+  'oDMDMDMDo',
+  'oMDMDMDMo',
+  '.ooooooo.',
+])
+export const BRUSH = parse([
+  '.......ooooooooooo',
+  'oooooooojjjjjjjjjo',
+  'ojjjjjjjjJJJJJJJjo',
+  'oooooooojjjjjjjjjo',
+  '.......ooooooooooo',
+  '........MwMwMwMwM.',
+  '........o.o.o.o.o.',
+])

@@ -7,9 +7,10 @@ import { Closet } from './Closet'
 import { Shop } from './Shop'
 import { dressedPortrait } from './outfits'
 import { toyById } from './toys'
-import { ROOM_H, ROOM_W, bubbleAnchor, drawScene, hitsCat } from './scene'
+import { ROOM_H, ROOM_W, bubbleAnchor, drawScene, hitsCat, messAt } from './scene'
+import { Care } from './Care'
 import {
-  act, aim, buyToy, drainEvents, endChase, isAsleep, isBusy, load, message, mood, pet, play, reset, save, serve, tick, view, xpNeeded,
+  act, aim, brush, buyToy, drainEvents, endChase, isAsleep, isBusy, load, message, mood, pet, play, reset, save, serve, tick, tidy, view, xpNeeded,
   type Action, type Game, type GameEvent,
 } from './game'
 import { hiss, isMuted, purr, setMuted } from './sound'
@@ -28,7 +29,8 @@ function fit(w: number, h: number) {
   return { scale: 2, cssW }
 }
 
-const KEYS: Record<string, Action | 'kitchen' | 'toys' | 'closet' | 'shop'> = { f: 'kitchen', p: 'toys', s: 'sleep', c: 'clean', w: 'closet', d: 'shop' }
+type Key = Action | 'kitchen' | 'toys' | 'closet' | 'shop' | 'care' | 'brush'
+const KEYS: Record<string, Key> = { f: 'kitchen', p: 'toys', s: 'sleep', c: 'care', b: 'brush', w: 'closet', d: 'shop' }
 
 function toastsFor(e: GameEvent): Omit<Toast, 'id'>[] {
   if (e.kind === 'note') return [{ text: e.text ?? '', coins: e.coins || undefined, big: !e.coins }]
@@ -48,7 +50,7 @@ export default function App() {
   const game = useRef<Game>(load())
   const [{ scale, cssW }, setFit] = useState({ scale: 2, cssW: ROOM_W * 2 })
   const [muted, setMutedState] = useState(isMuted)
-  const [modal, setModal] = useState<null | 'help' | 'kitchen' | 'toys' | 'closet' | 'shop'>(null)
+  const [modal, setModal] = useState<null | 'help' | 'kitchen' | 'toys' | 'closet' | 'shop' | 'care'>(null)
   const [toasts, setToasts] = useState<Toast[]>([])
   const [, rerender] = useState(0)
   const nextToast = useRef(1)
@@ -114,8 +116,11 @@ export default function App() {
         return
       }
       const a = KEYS[e.key.toLowerCase()]
-      if (a === 'kitchen' || a === 'toys' || a === 'closet' || a === 'shop') setModal(a)
-      else if (a) {
+      if (a === 'kitchen' || a === 'toys' || a === 'closet' || a === 'shop' || a === 'care') setModal(a)
+      else if (a === 'brush') {
+        brush(game.current)
+        rerender((n) => n + 1)
+      } else if (a) {
         act(game.current, a)
         rerender((n) => n + 1)
       }
@@ -163,7 +168,11 @@ export default function App() {
     const r = e.currentTarget.getBoundingClientRect()
     const lx = ((e.clientX - r.left) / r.width) * ROOM_W
     const ly = ((e.clientY - r.top) / r.height) * ROOM_H
-    if (hitsCat(g, lx, ly)) {
+    const mess = messAt(g, lx, ly)
+    if (mess >= 0) {
+      tidy(g, mess)
+      rerender((n) => n + 1)
+    } else if (hitsCat(g, lx, ly)) {
       const res = pet(g)
       if (res === 'purr') purr()
       else if (res === 'hiss') hiss()
@@ -295,9 +304,9 @@ export default function App() {
             <span><b>{asleep ? 'Wake' : 'Sleep'}</b><small>{asleep ? 'rise & shine' : 'cozy nap'}</small></span>
             <kbd>S</kbd>
           </button>
-          <button onClick={() => doAct('clean')}>
+          <button onClick={() => setModal('care')} disabled={!!g.chase}>
             <PixelIcon sprite={SCOOP} scale={2} />
-            <span><b>Clean</b><small>{g.litter ? 'scoop litter' : 'all tidy'}</small></span>
+            <span><b>Care</b><small>{g.litter ? 'scoop litter' : 'brush & tidy'}</small></span>
             <kbd>C</kbd>
           </button>
         </div>
@@ -359,6 +368,18 @@ export default function App() {
         </Modal>
       )}
 
+      {modal === 'care' && (
+        <Modal title="Care" subtitle="Keeping Mallow (and the room) fresh." icon={SCOOP} onClose={() => setModal(null)}>
+          <Care
+            game={g}
+            onPick={(id) => {
+              if (id === 'clean') act(g, 'clean')
+              else brush(g)
+              setModal(null)
+            }}
+          />
+        </Modal>
+      )}
       {modal === 'help' && (
         <Modal title="Caring for Mallow" subtitle="a little silly · a little lazy · a lot of love" icon={portrait('happy')} onClose={() => setModal(null)}>
           <ul className="help">
@@ -368,9 +389,10 @@ export default function App() {
             <li><b>Closet</b>: hats, glasses, bandanas, scarves, a harness, a sweater, a cape and collar colors. New coat colors unlock as your bond level goes up.</li>
             <li><b>Shop</b> sells room decor: wallpapers, floors, rugs, curtains, lights, beds, plants and wall art. Try anything in the preview before you buy.</li>
             <li><b>Sleep</b> restores energy. All stats slowly drop over time.</li>
-            <li><b>Clean</b> scoops the litter box. Mallow uses it on their own, and a dirty box makes everyone grumpy.</li>
+            <li><b>Care</b>: scoop the litter box (Mallow uses it on their own, and a dirty box makes everyone grumpy) or brush Mallow, which keeps hairballs away. Mallow only puts up with so much brushing.</li>
+            <li>Mallow has a life of their own: grooming, kneading, birdwatching, and knocking books off the shelf. <b>Tap a mess</b> to tidy it for a coin. A meow means something is wrong.</li>
             <li>Caring earns <b>coins</b> and <b>bond XP</b>. Every bond level gives bonus coins. Come back each day for a gift.</li>
-            <li>Shortcuts: <kbd>F</kbd> kitchen, <kbd>P</kbd> toy box, <kbd>W</kbd> closet, <kbd>D</kbd> decor shop, <kbd>S</kbd> sleep, <kbd>C</kbd> clean.</li>
+            <li>Shortcuts: <kbd>F</kbd> kitchen, <kbd>P</kbd> toy box, <kbd>W</kbd> closet, <kbd>D</kbd> decor shop, <kbd>S</kbd> sleep, <kbd>C</kbd> care, <kbd>B</kbd> brush.</li>
           </ul>
           <div className="danger">
             <span>Start over with a brand-new Mallow?</span>

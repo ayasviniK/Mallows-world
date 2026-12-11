@@ -14,6 +14,12 @@ export const WALL_BOTTOM = 96
 export const SPOTS = { bowl: 40, box: 74, bed: 120, yarn: 178, litter: 212 }
 export const PLAY_X = SPOTS.yarn - 18 // Mallow sits left of the yarn and swipes right
 export const RUG = { x: SPOTS.yarn - 10, rx: 34, ry: 8 }
+export const WINDOW = { x: 70, y: 14, w: 44, h: 40 }
+export const WINDOW_X = WINDOW.x + WINDOW.w / 2 // where Mallow sits to birdwatch
+const SHELF = { x: 158, y: 42 }
+const BOOK_OUT = 3 // the (gold) book Mallow likes to knock down
+export const SHELF_X = SHELF.x + 3 + BOOK_OUT * 6 + 3 // under that book
+export const SHELF_Y = SHELF.y
 
 const cached = new Map<string, HTMLCanvasElement>()
 
@@ -22,7 +28,7 @@ export function isNight(d = new Date()) {
   return h < 7 || h >= 19
 }
 
-function paint(night: boolean, t: Theme): HTMLCanvasElement {
+function paint(night: boolean, t: Theme, bookOut: boolean): HTMLCanvasElement {
   const c = document.createElement('canvas')
   c.width = ROOM_W
   c.height = ROOM_H
@@ -64,7 +70,7 @@ function paint(night: boolean, t: Theme): HTMLCanvasElement {
     }
 
   // window with curtains
-  const wx = 70, wy = 14, ww = 44, wh = 40
+  const { x: wx, y: wy, w: ww, h: wh } = WINDOW
   const sky = night ? ROOM.skyNight : ROOM.skyDay
   rect(ROOM.outline, wx - 4, wy - 4, ww + 8, wh + 8)
   rect(ROOM.wood, wx - 3, wy - 3, ww + 6, wh + 6)
@@ -110,12 +116,14 @@ function paint(night: boolean, t: Theme): HTMLCanvasElement {
   }
 
   // shelf with books
-  const sx = 158, sy = 42
+  const { x: sx, y: sy } = SHELF
   let bx = sx + 3
   ;[12, 14, 10, 13, 11].forEach((h, i) => {
-    rect(ROOM.outline, bx, sy - h, 6, h)
-    rect(ROOM.books[i], bx + 1, sy - h + 1, 4, h - 1)
-    rect(ROOM.cloud, bx + 2, sy - h + 3, 2, 1)
+    if (!bookOut || i !== BOOK_OUT) {
+      rect(ROOM.outline, bx, sy - h, 6, h)
+      rect(ROOM.books[i], bx + 1, sy - h + 1, 4, h - 1)
+      rect(ROOM.cloud, bx + 2, sy - h + 3, 2, 1)
+    }
     bx += 6
   })
   // tiny framed heart leaning on the shelf
@@ -231,12 +239,12 @@ function wallArt(art: Theme['art'], rect: Rect, px: Px, ctx: CanvasRenderingCont
 }
 
 /** Background for this decor, cached until day turns to night (or the decor changes). */
-export function roomCanvas(decor: Decor = {}): HTMLCanvasElement {
-  const k = `${isNight()}|${decorKey(decor)}`
+export function roomCanvas(decor: Decor = {}, bookOut = false): HTMLCanvasElement {
+  const k = `${isNight()}|${decorKey(decor)}|${bookOut}`
   let c = cached.get(k)
   if (!c) {
     if (cached.size > 40) cached.clear()
-    cached.set(k, (c = paint(isNight(), themeOf(decor))))
+    cached.set(k, (c = paint(isNight(), themeOf(decor), bookOut)))
   }
   return c
 }

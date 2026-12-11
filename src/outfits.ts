@@ -321,7 +321,7 @@ export function catFrame(anim: AnimName, i: number, face: FaceName, outfit: Outf
   const a = ANIMS[anim]
   i = ((i % a.frames.length) + a.frames.length) % a.frames.length
   const f: Frame = a.frames[i]
-  let useFace = a.face ?? face
+  let useFace = f.face ?? a.face ?? face
   if (anim === 'eat' && i % 2 === 1) useFace = 'chomp'
   const k = `${anim}:${i}:${useFace}:${keyOf(outfit)}`
   let s = cache.get(k)

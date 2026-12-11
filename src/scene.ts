@@ -1,13 +1,13 @@
 // Draws one frame of the room with Mallow in it, and answers "did that tap hit the cat?".
-import { FEATHER, LASER_DOT, LITTER_DOOR, LITTER_EYES, MARKS, STINK, STINK_LIGHT, animFps, animMark, headPos } from './sprites'
+import { BIRD, BOOK_FALLEN, BRUSH, FEATHER, HAIRBALL, LASER_DOT, LITTER_DOOR, LITTER_EYES, MARKS, STINK, STINK_LIGHT, animFps, animMark, headPos } from './sprites'
 import { PAD, catFrame } from './outfits'
 import { bedSprites } from './decor'
 import { drawSprite } from './render'
 import { ROOM } from './palette'
 import {
-  BOX, BOX_FRONT, LITTER, ROOM_H, RUG, TOY_MOUSE, YARN, bedPos, bowlPos, bowlSprite, boxPos, litterPos, mousePos, roomCanvas, yarnPos,
+  BOX, BOX_FRONT, LITTER, ROOM_H, RUG, SHELF_Y, TOY_MOUSE, WINDOW, YARN, bedPos, bowlPos, bowlSprite, boxPos, isNight, litterPos, mousePos, roomCanvas, yarnPos,
 } from './room'
-import { FLOOR_Y, ROOM_W, inLitterBox, view, type Game } from './game'
+import { FLOOR_Y, ROOM_W, inLitterBox, view, type Game, type Mess } from './game'
 
 const FW = 44
 const FH = 32 + PAD // frames have headroom for hats
@@ -25,7 +25,9 @@ const frameIndex = (v: ReturnType<typeof view>) => Math.floor(v.t * animFps(v.an
 
 export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
   ctx.imageSmoothingEnabled = false
-  ctx.drawImage(roomCanvas(g.decor), 0, 0, ROOM_W * S, ROOM_H * S)
+  const bookDown = g.messes.some((m) => m.kind === 'book')
+  ctx.drawImage(roomCanvas(g.decor, bookDown), 0, 0, ROOM_W * S, ROOM_H * S)
+  if (g.cat.mode === 'watch' && !isNight()) drawBirds(ctx, g.cat.modeT, S)
   const { bed: BED, front: BED_FRONT } = bedSprites(g.decor)
 
   const { v, left, top } = catBox(g)
@@ -83,6 +85,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
   if (!inBox) drawSprite(ctx, catFrame(v.anim, i, v.face, g.outfit), left * S, top * S, S, v.flip)
 
   // in front of the cat
+  for (const m of g.messes) {
+    const r = messRect(g, m)
+    drawSprite(ctx, m.kind === 'book' ? BOOK_FALLEN : HAIRBALL, r.x * S, r.y * S, S)
+  }
   if (asleep) drawSprite(ctx, BED_FRONT, bed.x * S, bed.y * S, S)
   if (eating) drawSprite(ctx, bowlSprite(g.bowl), bowl.x * S, bowl.y * S, S)
   if (playing && !withMouse) drawSprite(ctx, YARN, yarn.x * S, yarn.y * S, S)
@@ -92,6 +98,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
   }
   if (inToyBox) drawSprite(ctx, BOX_FRONT, boxPos().x * S, (boxPos().y + BOX.h - BOX_FRONT.h) * S, S)
   drawChaseToy(ctx, g, S)
+  if (g.cat.mode === 'brushed') {
+    // long strokes down Mallow's side
+    const stroke = Math.round((Math.sin(g.cat.modeT * 5) + 1) * 5)
+    drawSprite(ctx, BRUSH, (left + 4 + stroke) * S, (top + PAD + 20) * S, S)
+  }
 
   const markName = v.mark ?? animMark(v.anim)
   if (markName && !inBox) {
@@ -103,6 +114,34 @@ export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
     const x = v.flip ? FW - mx - m.w : mx
     drawSprite(ctx, m, (left + x) * S, (top + h.y - (v.anim === 'sleep' ? 9 : 4) - bob) * S, S)
   }
+}
+
+/** Two little birds at the window: one hopping on the sill, one flitting past. */
+function drawBirds(ctx: CanvasRenderingContext2D, t: number, S: number) {
+  const w = WINDOW
+  const flap = Math.floor(t * 4) % 2
+  const hop = Math.floor(t * 3) % 4 === 0 ? 1 : 0
+  drawSprite(ctx, BIRD[0], (w.x + 9 + Math.round(Math.sin(t * 0.8) * 4)) * S, (w.y + w.h - BIRD[0].h - hop) * S, S)
+  const fx = w.x + ((t * 10) % (w.w - 5))
+  drawSprite(ctx, BIRD[flap], Math.round(fx) * S, (w.y + 8 + Math.round(Math.sin(t * 3) * 2)) * S, S)
+}
+
+/** Where a mess sits (a book falls from the shelf first). */
+function messRect(g: Game, m: Mess) {
+  const s = m.kind === 'book' ? BOOK_FALLEN : HAIRBALL
+  const x = Math.round(m.x - s.w / 2)
+  const floorY = FLOOR_Y + 2 - s.h
+  const k = Math.min(1, (g.time - m.at) / 0.4)
+  const y = m.kind === 'book' ? Math.round(SHELF_Y - 11 + (floorY - SHELF_Y + 11) * k * k) : floorY
+  return { x, y, w: s.w, h: s.h }
+}
+
+/** Which mess (if any) a tap at room pixel (lx, ly) lands on. */
+export function messAt(g: Game, lx: number, ly: number) {
+  return g.messes.findIndex((m) => {
+    const r = messRect(g, m)
+    return lx >= r.x - 3 && lx <= r.x + r.w + 3 && ly >= r.y - 4 && ly <= r.y + r.h + 3
+  })
 }
 
 /** The laser dot or the feather on its string, wherever the player is pointing. */

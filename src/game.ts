@@ -1,7 +1,7 @@
 // Game state and rules. No React, no canvas: App.tsx calls tick() every frame and draws view().
 import type { AnimName, FaceName, Mark } from './sprites'
 import { MOOD_MARK } from './sprites'
-import { FLOOR_Y, PLAY_X, ROOM_W, SPOTS, WALL_BOTTOM } from './room'
+import { FLOOR_Y, PLAY_X, ROOM_W, RUG, SHELF_X, SPOTS, WALL_BOTTOM, WINDOW_X, isNight } from './room'
 import { CATNIP_COOLDOWN, CHASE_MAX_COINS, CHASE_TIME, STARTER_TOYS, isToyId, toyById, type Toy, type ToyId } from './toys'
 import { DECOR, DECOR_SLOTS, decorById, isFree, type Decor, type DecorSlot } from './decor'
 import { SLOTS, WEARS, wearById, type Outfit, type Slot } from './outfits'
@@ -9,7 +9,11 @@ import { MEAL_BONUS, TREATS_PER_DAY, foodById, isFoodId, mealtimeNow, type Food,
 
 export type Stats = { hunger: number; energy: number; happiness: number; clean: number } // 0-100, higher is better
 export type Action = 'feed' | 'play' | 'sleep' | 'clean'
-type Mode = 'idle' | 'walk' | 'run' | 'eat' | 'play' | 'sleep' | 'sad' | 'hop' | 'purr' | 'hiss' | 'litter' | 'chase' | 'box' | 'zoomies' | 'mellow'
+type Mode =
+  | 'idle' | 'walk' | 'run' | 'eat' | 'play' | 'sleep' | 'sad' | 'hop' | 'purr' | 'hiss' | 'litter' | 'chase' | 'box' | 'zoomies' | 'mellow'
+  | 'groom' | 'yawn' | 'knead' | 'spin' | 'watch' | 'mischief' | 'hack' | 'brushed'
+/** Little messes Mallow leaves around: tap them to tidy up. `at` is when it appeared (for the fall). */
+export type Mess = { kind: 'book' | 'hairball'; x: number; at: number }
 /** Things the UI should celebrate: coins earned, bond XP, level-ups, the daily gift. */
 export type GameEvent = { kind: 'reward' | 'level' | 'gift' | 'note'; coins: number; xp: number; level?: number; text?: string }
 
@@ -21,7 +25,7 @@ export type Game = {
     mode: Mode
     modeT: number // seconds in current mode
     targetX: number
-    goal?: 'eat' | 'play' | 'sleep' | 'litter' | 'box' // what to do on arrival at targetX
+    goal?: 'eat' | 'play' | 'sleep' | 'litter' | 'box' | 'knead' | 'watch' | 'mischief' // what to do on arrival at targetX
     playToy?: 'yarn' | 'mouse'
     hopH?: number // how high the next hop goes
     moving?: boolean // during a chase
@@ -31,6 +35,7 @@ export type Game = {
     purrUntil: number
     taps: number[] // recent pet times, to notice rapid tapping
     nextLitter: number // when Mallow next wants the litter box
+    nextMeow: number // when Mallow may next meow for attention
   }
   msg?: { text: string; until: number }
   bowl: FoodId | null // what's in the bowl right now
@@ -48,6 +53,8 @@ export type Game = {
   chase?: Chase // a laser or feather round in progress
   mouse?: { x: number; tx: number; rounds: number } // the toy mouse while Mallow plays with it
   litter: number // 0 = freshly scooped, up to 3 = needs scooping badly
+  messes: Mess[]
+  brushes: number[] // when Mallow was last brushed (game time), for their patience
   coins: number
   xp: number // bond XP towards the next level
   level: number
@@ -94,6 +101,17 @@ const HISS_TIME = 1.4
 const ANNOY_TAPS = 4 // this many taps...
 const ANNOY_WINDOW = 2 // ...within this many seconds is too much
 const LOW = 25
+const GROOM_TIME = 4
+const YAWN_TIME = 2.5 // 5 frames at 2 fps
+const KNEAD_TIME = 5
+const SPIN_TIME = 2.4
+const WATCH_TIME = 7
+const HACK_TIME = 1.6
+const BRUSH_TIME = 3
+const BRUSH_PATIENCE = 2 // brushes Mallow puts up with...
+const BRUSH_WINDOW = 120 // ...in this many seconds
+const MISCHIEF_HOP = 0.8 // when the hop at the shelf starts
+const MISCHIEF_LIFT = 22
 
 const clamp = (v: number) => Math.max(0, Math.min(100, v))
 const rand = (a: number, b: number) => a + Math.random() * (b - a)
@@ -103,7 +121,7 @@ export function newGame(): Game {
     stats: { hunger: 80, energy: 80, happiness: 80, clean: 90 },
     cat: {
       x: 92, dir: 1, mode: 'idle', modeT: 0, targetX: ROOM_W / 2, idleFor: 2,
-      nextQuirk: rand(10, 20), purrUntil: 0, taps: [], nextLitter: rand(60, 120),
+      nextQuirk: rand(8, 16), purrUntil: 0, taps: [], nextLitter: rand(60, 120), nextMeow: 20,
     },
     bowl: null,
     tasted: [],
@@ -117,6 +135,8 @@ export function newGame(): Game {
     decor: {},
     catnipAt: 0,
     litter: 0,
+    messes: [],
+    brushes: [],
     coins: 30,
     xp: 0,
     level: 1,
@@ -183,6 +203,7 @@ type Save = {
   outfit?: Outfit
   decorOwned?: string[]
   decor?: Decor
+  messes?: Mess[]
   savedAt: number
   asleep: boolean
 }
@@ -192,7 +213,7 @@ export function save(g: Game) {
     v: 2, stats: g.stats, coins: g.coins, xp: g.xp, level: g.level, litter: g.litter,
     lastDaily: g.lastDaily, bowl: g.bowl, tasted: g.tasted, treats: g.treats, lastMeals: g.lastMeals,
     mealClaimed: g.mealClaimed, owned: g.owned, catnipAt: g.catnipAt,
-    wardrobe: g.wardrobe, outfit: g.outfit, decorOwned: g.decorOwned, decor: g.decor, savedAt: Date.now(), asleep: g.cat.mode === 'sleep',
+    wardrobe: g.wardrobe, outfit: g.outfit, decorOwned: g.decorOwned, decor: g.decor, messes: g.messes, savedAt: Date.now(), asleep: g.cat.mode === 'sleep',
   }
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(s))
@@ -244,6 +265,11 @@ export function load(): Game {
         const d = typeof dc[slot] === 'string' ? decorById(dc[slot] as string) : undefined
         if (d && d.slot === slot && (isFree(d) || g.decorOwned.includes(d.id))) g.decor[slot] = d.id
       }
+    if (Array.isArray(s.messes))
+      g.messes = (s.messes as Partial<Mess>[])
+        .filter((m) => m && (m.kind === 'book' || m.kind === 'hairball') && typeof m.x === 'number' && Number.isFinite(m.x))
+        .map((m) => ({ kind: m.kind!, x: m.x!, at: -99 }))
+        .slice(0, 4)
     const o = s.outfit as Record<string, unknown> | undefined
     if (o && typeof o === 'object')
       for (const { id: slot } of SLOTS) {
@@ -313,8 +339,11 @@ function arrive(g: Game) {
   }
 }
 
+// strolling over to knead, birdwatch or cause trouble can be interrupted by the player
+const LAZY_GOALS = ['knead', 'watch', 'mischief']
 const busy = (g: Game) =>
-  g.cat.goal !== undefined || ['eat', 'play', 'sleep', 'hop', 'hiss', 'litter', 'chase', 'box', 'zoomies', 'mellow'].includes(g.cat.mode)
+  (g.cat.goal !== undefined && !LAZY_GOALS.includes(g.cat.goal)) ||
+  ['eat', 'play', 'sleep', 'hop', 'hiss', 'litter', 'chase', 'box', 'zoomies', 'mellow', 'mischief', 'hack', 'brushed'].includes(g.cat.mode)
 
 export function tick(g: Game, dt: number) {
   dt = Math.min(dt, 0.25) // tab switches shouldn't teleport the cat
@@ -326,7 +355,8 @@ export function tick(g: Game, dt: number) {
   // stats
   const asleep = c.mode === 'sleep'
   s.hunger = clamp(s.hunger - DECAY.hunger * dt * (asleep ? 0.5 : 1))
-  s.clean = clamp(s.clean - DECAY.clean * dt * (g.litter >= 2 ? 2 : 1)) // a full litter box makes everything grubby
+  const grubby = (g.litter >= 2 ? 2 : 1) * (g.messes.some((m) => m.kind === 'hairball') ? 1.5 : 1)
+  s.clean = clamp(s.clean - DECAY.clean * dt * grubby) // a full litter box (or a hairball) makes everything grubby
   if (!asleep) {
     s.energy = clamp(s.energy - DECAY.energy * dt)
     const needy = s.hunger < LOW || s.energy < LOW || s.clean < LOW
@@ -388,6 +418,7 @@ export function tick(g: Game, dt: number) {
         arrive(g)
         reward(g, 0, 5)
         say(g, 'Mallow woke up refreshed!')
+        setMode(g, 'yawn') // a big good-morning yawn
       }
       break
     case 'hop':
@@ -430,6 +461,72 @@ export function tick(g: Game, dt: number) {
     case 'mellow':
       if (c.modeT >= MELLOW_TIME) arrive(g)
       break
+    case 'groom':
+      s.clean = clamp(s.clean + (4 / GROOM_TIME) * dt)
+      if (c.modeT >= GROOM_TIME) arrive(g)
+      break
+    case 'yawn':
+      if (c.modeT >= YAWN_TIME) arrive(g)
+      break
+    case 'knead':
+      s.happiness = clamp(s.happiness + (8 / KNEAD_TIME) * dt)
+      if (c.modeT >= KNEAD_TIME) {
+        reward(g, 1, 3)
+        arrive(g)
+      }
+      break
+    case 'spin': {
+      // round and round after their own tail
+      const d = Math.floor(c.modeT / 0.3) % 2 ? -1 : 1
+      c.dir = d
+      c.x = Math.max(MIN_X, Math.min(MAX_X, c.x + d * 30 * dt))
+      s.happiness = clamp(s.happiness + (5 / SPIN_TIME) * dt)
+      if (c.modeT >= SPIN_TIME) {
+        flash(g, 'curious', 2.5, 'question')
+        say(g, 'Mallow caught… their own tail? Hmm.')
+        arrive(g)
+      }
+      break
+    }
+    case 'watch':
+      s.happiness = clamp(s.happiness + (6 / WATCH_TIME) * dt)
+      if (c.modeT >= 2 && c.modeT - dt < 2) say(g, 'Ek-ek-ek! Mallow chatters at the birds.')
+      if (c.modeT >= WATCH_TIME) {
+        reward(g, 0, 2)
+        arrive(g)
+      }
+      break
+    case 'mischief': {
+      // look up at the shelf… hop… and a book comes down
+      const fall = MISCHIEF_HOP + HOP_TIME / 2
+      if (c.modeT >= fall && c.modeT - dt < fall && !g.messes.some((m) => m.kind === 'book'))
+        g.messes.push({ kind: 'book', x: SHELF_X + 2, at: g.time })
+      if (c.modeT >= MISCHIEF_HOP + HOP_TIME + 0.6) {
+        flash(g, 'blep', 3)
+        say(g, 'Oops, a book fell. Mallow is not sorry. (Tap it to tidy up.)', 3.5)
+        arrive(g)
+      }
+      break
+    }
+    case 'hack':
+      if (c.modeT >= HACK_TIME) {
+        if (!g.messes.some((m) => m.kind === 'hairball'))
+          g.messes.push({ kind: 'hairball', x: Math.max(MIN_X, Math.min(MAX_X, c.x + 16)), at: g.time })
+        say(g, 'Hrk… a hairball. Brushing Mallow helps! (Tap it to clean up.)', 3.5)
+        flash(g, 'grumpy', 2)
+        arrive(g)
+      }
+      break
+    case 'brushed':
+      s.clean = clamp(s.clean + (22 / BRUSH_TIME) * dt)
+      s.happiness = clamp(s.happiness + (6 / BRUSH_TIME) * dt)
+      if (c.modeT >= BRUSH_TIME) {
+        reward(g, 2, 5)
+        flash(g, 'happy', 2, 'sparkle')
+        say(g, 'So soft and shiny!')
+        arrive(g)
+      }
+      break
     case 'sad':
       if (c.modeT >= SAD_TIME) arrive(g)
       break
@@ -463,6 +560,11 @@ export function tick(g: Game, dt: number) {
         goTo(g, SPOTS.bowl, 'eat') // food left in the bowl doesn't stay there long
       } else if (g.time >= c.nextLitter) {
         goTo(g, SPOTS.litter, 'litter')
+      } else if (g.time >= c.nextMeow && needs(g)) {
+        // meow for attention, saying (sort of) what's wrong
+        c.nextMeow = g.time + rand(20, 32)
+        flash(g, 'meow', 2, 'note')
+        say(g, needs(g)!)
       } else if (c.modeT >= c.idleFor && g.owned.includes('box') && Math.random() < 0.15) {
         goTo(g, SPOTS.box, 'box') // if it fits, Mallow sits
       } else if (c.modeT >= c.idleFor) {
@@ -470,18 +572,44 @@ export function tick(g: Game, dt: number) {
         const range = s.energy < LOW ? 30 : 90 // tired cats don't go far
         goTo(g, c.x + rand(-range, range), undefined, zoomies)
       } else if (g.time >= c.nextQuirk) {
-        // little idle personality moments when content
-        if (g.outfit.hat && Math.random() < 0.2) {
-          flash(g, 'grumpy', 2)
-          say(g, 'Mallow tries to shake the hat off… then decides it is fine.')
-        } else if (s.hunger >= LOW && s.energy >= LOW) {
-          if (Math.random() < 0.5) flash(g, 'curious', 2.5, 'question')
-          else flash(g, 'blep', 2.5)
-        }
-        c.nextQuirk = g.time + rand(12, 25)
+        quirk(g)
+        c.nextQuirk = g.time + rand(10, 20)
       }
       break
   }
+}
+
+/** What Mallow would meow about right now, if anything. */
+function needs(g: Game): string | null {
+  const s = g.stats
+  if (s.hunger < LOW) return g.bowl ? null : 'Mrrow! (Mallow is staring at the empty bowl.)'
+  if (g.litter >= 2) return 'Mrrow! (Mallow glares at the litter box.)'
+  if (s.clean < LOW) return 'Mrrow… (Mallow feels grubby. A brush would help.)'
+  if (s.happiness < 35) return 'Mew? (Mallow wants some attention.)'
+  return null
+}
+
+/** Little personality moments when Mallow has nothing else to do. Picked at random from what fits. */
+function quirk(g: Game) {
+  const s = g.stats
+  const content = s.hunger >= LOW && s.energy >= LOW
+  const options: [number, () => void][] = [
+    [3, () => setMode(g, 'groom')],
+    [s.energy < 60 ? 3 : 1, () => setMode(g, 'yawn')],
+  ]
+  if (g.outfit.hat)
+    options.push([1, () => {
+      flash(g, 'grumpy', 2)
+      say(g, 'Mallow tries to shake the hat off… then decides it is fine.')
+    }])
+  if (content) options.push([2, () => flash(g, Math.random() < 0.5 ? 'curious' : 'blep', 2.5, Math.random() < 0.5 ? 'question' : undefined)])
+  if (s.happiness > 60) options.push([2, () => goTo(g, RUG.x - 6 + rand(-8, 8), 'knead')])
+  if (s.happiness > 60 && s.energy > 50) options.push([1, () => setMode(g, 'spin')])
+  if (!isNight()) options.push([2, () => goTo(g, WINDOW_X, 'watch')])
+  if (s.energy > 30 && !g.messes.some((m) => m.kind === 'book')) options.push([s.happiness < 60 ? 2 : 1, () => goTo(g, SHELF_X, 'mischief')])
+  if (s.clean < 35 && !g.messes.some((m) => m.kind === 'hairball')) options.push([3, () => setMode(g, 'hack')])
+  let r = Math.random() * options.reduce((t, [w]) => t + w, 0)
+  for (const [w, fn] of options) if ((r -= w) < 0) return fn()
 }
 
 // ---- player actions
@@ -517,6 +645,47 @@ export function act(g: Game, a: Action) {
   }
 }
 
+/** Why Mallow can't be brushed right now, or null. */
+export function cantBrush(g: Game): string | null {
+  if (g.cat.mode === 'sleep') return 'Mallow is asleep'
+  if (g.cat.mode === 'brushed') return 'Already brushing'
+  if (busy(g)) return 'Mallow is busy'
+  return null
+}
+
+/** Brush Mallow: cleaner and happier, but only so many times in a row. */
+export function brush(g: Game): boolean {
+  const why = cantBrush(g)
+  if (why) {
+    say(g, why + '.')
+    return false
+  }
+  const c = g.cat
+  g.brushes = g.brushes.filter((t) => g.time - t < BRUSH_WINDOW)
+  c.goal = undefined
+  if (g.brushes.length >= BRUSH_PATIENCE) {
+    g.stats.happiness = clamp(g.stats.happiness - 3)
+    setMode(g, 'idle')
+    flash(g, 'grumpy', 3, 'anger')
+    say(g, 'Mallow has had enough brushing for now. Hmph.')
+    return false
+  }
+  g.brushes.push(g.time)
+  setMode(g, 'brushed')
+  say(g, 'Brush, brush… Mallow leans right into it.', BRUSH_TIME)
+  return true
+}
+
+/** Tidy up a mess the player tapped. */
+export function tidy(g: Game, i: number) {
+  const m = g.messes[i]
+  if (!m) return
+  g.messes.splice(i, 1)
+  reward(g, 1, 2)
+  if (m.kind === 'hairball') g.stats.clean = clamp(g.stats.clean + 4)
+  say(g, m.kind === 'book' ? 'Book back on the shelf.' : 'Hairball cleaned up. Ew.')
+}
+
 export type PetResult = 'purr' | 'hiss' | 'asleep' | 'happy'
 
 /** A tap on Mallow. Gentle pets make Mallow purr; rapid tapping makes Mallow hiss and stomp off. */
@@ -544,7 +713,7 @@ export function pet(g: Game): PetResult {
     if (!stillCross) say(g, wasAsleep ? 'Hsss! Who woke me up?!' : 'Hsss! Too much!')
     return 'hiss'
   }
-  if (['eat', 'play', 'hop', 'box', 'zoomies', 'mellow', 'chase'].includes(c.mode) || c.goal) {
+  if (['eat', 'play', 'hop', 'box', 'zoomies', 'mellow', 'chase', 'mischief', 'hack', 'brushed'].includes(c.mode) || c.goal) {
     // busy: a pet still feels nice, but Mallow keeps doing their thing
     if (!hasty) g.stats.happiness = clamp(g.stats.happiness + 4)
     flash(g, 'happy', 1.2, 'heart')
@@ -885,6 +1054,14 @@ export function mood(g: Game): { face: FaceName; why: string } {
   if (m === 'box') return { face: 'happy', why: 'cozy in the box' }
   if (m === 'zoomies') return { face: 'excited', why: 'ZOOMIES' }
   if (m === 'mellow') return { face: 'content', why: 'blissed out' }
+  if (m === 'groom') return { face: 'content', why: 'grooming' }
+  if (m === 'yawn') return { face: 'sleepy', why: 'yawning' }
+  if (m === 'knead') return { face: 'content', why: 'making biscuits' }
+  if (m === 'spin') return { face: 'excited', why: 'chasing their tail' }
+  if (m === 'watch') return { face: 'curious', why: isNight() ? 'gazing at the stars' : 'watching birds' }
+  if (m === 'mischief') return { face: 'curious', why: 'up to something…' }
+  if (m === 'hack') return { face: 'grumpy', why: 'hrk… hrk…' }
+  if (m === 'brushed') return { face: 'happy', why: 'being brushed' }
   if (s.hunger < LOW) return { face: 'grumpy', why: 'hungry' }
   if (s.clean < LOW) return { face: 'grumpy', why: g.litter > 0 ? 'the litter box is dirty' : 'feeling grubby' }
   if (s.energy < LOW) return { face: 'sleepy', why: 'tired' }
@@ -896,6 +1073,7 @@ export function mood(g: Game): { face: FaceName; why: string } {
 const ANIM_FOR: Record<Mode, AnimName> = {
   idle: 'idle', walk: 'walk', run: 'run', eat: 'eat', play: 'play', sleep: 'sleep', sad: 'hurt', hop: 'jump',
   purr: 'purr', hiss: 'hiss', litter: 'idle', chase: 'idle', box: 'idle', zoomies: 'run', mellow: 'idle',
+  groom: 'groom', yawn: 'yawn', knead: 'knead', spin: 'run', watch: 'idle', mischief: 'idle', hack: 'hurt', brushed: 'purr',
 }
 
 export type View = { anim: AnimName; t: number; face: FaceName; mark?: Mark; flip: boolean; x: number; lift: number }
@@ -908,11 +1086,18 @@ export function view(g: Game): View {
   if (c.mode === 'chase' && c.moving) anim = g.chase?.kind === 'laser' ? 'run' : 'walk'
   if (c.mode === 'zoomies') face = Math.floor(c.modeT * 2) % 3 === 2 ? 'blep' : 'excited'
   // sitting poses face the viewer; only side poses turn around
+  const hopArc = (t: number, h: number) => Math.round(Math.sin(Math.PI * Math.min(1, t / HOP_TIME)) * h)
+  let lift = c.mode === 'hop' ? hopArc(c.modeT, c.hopH ?? 10) : 0
+  let t = c.modeT
+  if (c.mode === 'mischief' && c.modeT >= MISCHIEF_HOP && c.modeT < MISCHIEF_HOP + HOP_TIME) {
+    anim = 'jump'
+    t = c.modeT - MISCHIEF_HOP
+    lift = hopArc(t, MISCHIEF_LIFT)
+  }
   const sideways = anim === 'walk' || anim === 'run' || anim === 'jump'
-  const lift = c.mode === 'hop' ? Math.round(Math.sin(Math.PI * Math.min(1, c.modeT / HOP_TIME)) * (c.hopH ?? 10)) : 0
   let mark = fl?.mark
   if (!mark && c.mode === 'idle') mark = MOOD_MARK[face as keyof typeof MOOD_MARK]
-  return { anim, t: c.modeT, face, mark, flip: sideways && c.dir < 0, x: c.x, lift }
+  return { anim, t, face, mark, flip: sideways && c.dir < 0, x: c.x, lift }
 }
 
 export const message = (g: Game) => (g.msg && g.msg.until > g.time ? g.msg.text : '')
