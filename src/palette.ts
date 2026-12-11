@@ -18,9 +18,10 @@ export const PALETTE: (string | null)[] = [
   '#d6d9e0', // 14 bell silver
   '#8d919c', // 15 bell shade
   '#e07f86', // 16 mouth / tongue
+  '#6b5f78', // 17 bow highlight
 ]
 
 export const KEY: Record<string, number> = {
   '.': 0, o: 1, D: 2, M: 3, L: 4, C: 5, c: 6, p: 7, b: 8,
-  e: 9, r: 10, R: 11, w: 12, k: 13, s: 14, S: 15, m: 16,
+  e: 9, r: 10, R: 11, w: 12, k: 13, s: 14, S: 15, m: 16, K: 17,
 }
