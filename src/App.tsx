@@ -4,6 +4,7 @@ import { BOWL_FULL, YARN } from './room'
 import { Kitchen } from './Kitchen'
 import { ToyBox } from './ToyBox'
 import { Closet } from './Closet'
+import { Shop } from './Shop'
 import { dressedPortrait } from './outfits'
 import { toyById } from './toys'
 import { ROOM_H, ROOM_W, bubbleAnchor, drawScene, hitsCat } from './scene'
@@ -27,7 +28,7 @@ function fit(w: number, h: number) {
   return { scale: 2, cssW }
 }
 
-const KEYS: Record<string, Action | 'kitchen' | 'toys' | 'closet'> = { f: 'kitchen', p: 'toys', s: 'sleep', c: 'clean', w: 'closet' }
+const KEYS: Record<string, Action | 'kitchen' | 'toys' | 'closet' | 'shop'> = { f: 'kitchen', p: 'toys', s: 'sleep', c: 'clean', w: 'closet', d: 'shop' }
 
 function toastsFor(e: GameEvent): Omit<Toast, 'id'>[] {
   if (e.kind === 'note') return [{ text: e.text ?? '', coins: e.coins || undefined, big: !e.coins }]
@@ -47,7 +48,7 @@ export default function App() {
   const game = useRef<Game>(load())
   const [{ scale, cssW }, setFit] = useState({ scale: 2, cssW: ROOM_W * 2 })
   const [muted, setMutedState] = useState(isMuted)
-  const [modal, setModal] = useState<null | 'help' | 'kitchen' | 'toys' | 'closet'>(null)
+  const [modal, setModal] = useState<null | 'help' | 'kitchen' | 'toys' | 'closet' | 'shop'>(null)
   const [toasts, setToasts] = useState<Toast[]>([])
   const [, rerender] = useState(0)
   const nextToast = useRef(1)
@@ -113,7 +114,7 @@ export default function App() {
         return
       }
       const a = KEYS[e.key.toLowerCase()]
-      if (a === 'kitchen' || a === 'toys' || a === 'closet') setModal(a)
+      if (a === 'kitchen' || a === 'toys' || a === 'closet' || a === 'shop') setModal(a)
       else if (a) {
         act(game.current, a)
         rerender((n) => n + 1)
@@ -305,10 +306,9 @@ export default function App() {
             <PixelIcon sprite={HANGER} scale={2} />
             <small>Closet</small>
           </button>
-          <button className="square" disabled title="Shop: coming next">
+          <button className="square" onClick={() => setModal('shop')} disabled={!!g.chase} title="Decorate the room (D)">
             <PixelIcon sprite={BAG} scale={2} />
             <small>Shop</small>
-            <i className="soon">soon</i>
           </button>
           <button className="square" onClick={takePhoto} title="Save a photo of the room">
             <PixelIcon sprite={CAMERA} scale={2} />
@@ -353,6 +353,12 @@ export default function App() {
         </Modal>
       )}
 
+      {modal === 'shop' && (
+        <Modal title="Decor shop" subtitle="Make the room yours (and Mallow's)." icon={BAG} wide onClose={() => setModal(null)}>
+          <Shop game={g} onChange={() => rerender((n) => n + 1)} />
+        </Modal>
+      )}
+
       {modal === 'help' && (
         <Modal title="Caring for Mallow" subtitle="a little silly · a little lazy · a lot of love" icon={portrait('happy')} onClose={() => setModal(null)}>
           <ul className="help">
@@ -360,10 +366,11 @@ export default function App() {
             <li><b>Feed</b> opens the kitchen. Each food does something different, and Mallow has secret favourites (and one thing they really don't like). Serve meals at breakfast (7–10 am) or dinner (5–8 pm) for bonus coins, and don't serve the same thing every time.</li>
             <li><b>Play</b> opens the toy box. The laser pointer and feather wand are mini-games that pay coins: point at the room and keep the toy moving. Buy a toy mouse, a cardboard box (Mallow will use it on their own) or catnip for zoomies.</li>
             <li><b>Closet</b>: hats, glasses, bandanas, scarves, a harness, a sweater, a cape and collar colors. New coat colors unlock as your bond level goes up.</li>
+            <li><b>Shop</b> sells room decor: wallpapers, floors, rugs, curtains, lights, beds, plants and wall art. Try anything in the preview before you buy.</li>
             <li><b>Sleep</b> restores energy. All stats slowly drop over time.</li>
             <li><b>Clean</b> scoops the litter box. Mallow uses it on their own, and a dirty box makes everyone grumpy.</li>
             <li>Caring earns <b>coins</b> and <b>bond XP</b>. Every bond level gives bonus coins. Come back each day for a gift.</li>
-            <li>Shortcuts: <kbd>F</kbd> kitchen, <kbd>P</kbd> toy box, <kbd>W</kbd> closet, <kbd>S</kbd> sleep, <kbd>C</kbd> clean.</li>
+            <li>Shortcuts: <kbd>F</kbd> kitchen, <kbd>P</kbd> toy box, <kbd>W</kbd> closet, <kbd>D</kbd> decor shop, <kbd>S</kbd> sleep, <kbd>C</kbd> clean.</li>
           </ul>
           <div className="danger">
             <span>Start over with a brand-new Mallow?</span>

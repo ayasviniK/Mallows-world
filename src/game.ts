@@ -3,6 +3,7 @@ import type { AnimName, FaceName, Mark } from './sprites'
 import { MOOD_MARK } from './sprites'
 import { FLOOR_Y, PLAY_X, ROOM_W, SPOTS, WALL_BOTTOM } from './room'
 import { CATNIP_COOLDOWN, CHASE_MAX_COINS, CHASE_TIME, STARTER_TOYS, isToyId, toyById, type Toy, type ToyId } from './toys'
+import { DECOR, DECOR_SLOTS, decorById, isFree, type Decor, type DecorSlot } from './decor'
 import { SLOTS, WEARS, wearById, type Outfit, type Slot } from './outfits'
 import { MEAL_BONUS, TREATS_PER_DAY, foodById, isFoodId, mealtimeNow, type Food, type FoodId, type Pref } from './foods'
 
@@ -41,6 +42,8 @@ export type Game = {
   owned: ToyId[]
   wardrobe: string[] // clothes bought
   outfit: Outfit // what Mallow is wearing
+  decorOwned: string[]
+  decor: Decor // how the room looks
   catnipAt: number // real time of the last catnip (ms)
   chase?: Chase // a laser or feather round in progress
   mouse?: { x: number; tx: number; rounds: number } // the toy mouse while Mallow plays with it
@@ -110,6 +113,8 @@ export function newGame(): Game {
     owned: [...STARTER_TOYS],
     wardrobe: [],
     outfit: {},
+    decorOwned: [],
+    decor: {},
     catnipAt: 0,
     litter: 0,
     coins: 30,
@@ -135,7 +140,7 @@ function reward(g: Game, coins: number, xp: number) {
     g.level++
     g.coins += 10
     g.events.push({ kind: 'level', coins: 10, xp: 0, level: g.level })
-    for (const w of WEARS)
+    for (const w of [...WEARS, ...DECOR])
       if (w.level === g.level) g.events.push({ kind: 'note', coins: 0, xp: 0, text: `Unlocked in the closet: ${w.name}!` })
   }
 }
@@ -176,6 +181,8 @@ type Save = {
   catnipAt?: number
   wardrobe?: string[]
   outfit?: Outfit
+  decorOwned?: string[]
+  decor?: Decor
   savedAt: number
   asleep: boolean
 }
@@ -185,7 +192,7 @@ export function save(g: Game) {
     v: 2, stats: g.stats, coins: g.coins, xp: g.xp, level: g.level, litter: g.litter,
     lastDaily: g.lastDaily, bowl: g.bowl, tasted: g.tasted, treats: g.treats, lastMeals: g.lastMeals,
     mealClaimed: g.mealClaimed, owned: g.owned, catnipAt: g.catnipAt,
-    wardrobe: g.wardrobe, outfit: g.outfit, savedAt: Date.now(), asleep: g.cat.mode === 'sleep',
+    wardrobe: g.wardrobe, outfit: g.outfit, decorOwned: g.decorOwned, decor: g.decor, savedAt: Date.now(), asleep: g.cat.mode === 'sleep',
   }
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(s))
@@ -230,6 +237,13 @@ export function load(): Game {
     if (Array.isArray(s.owned)) g.owned = [...new Set([...STARTER_TOYS, ...s.owned.filter(isToyId)])]
     g.catnipAt = num(s.catnipAt, 0)
     if (Array.isArray(s.wardrobe)) g.wardrobe = s.wardrobe.filter((id): id is string => typeof id === 'string' && !!wearById(id))
+    if (Array.isArray(s.decorOwned)) g.decorOwned = s.decorOwned.filter((id): id is string => typeof id === 'string' && !!decorById(id))
+    const dc = s.decor as Record<string, unknown> | undefined
+    if (dc && typeof dc === 'object')
+      for (const { id: slot } of DECOR_SLOTS) {
+        const d = typeof dc[slot] === 'string' ? decorById(dc[slot] as string) : undefined
+        if (d && d.slot === slot && (isFree(d) || g.decorOwned.includes(d.id))) g.decor[slot] = d.id
+      }
     const o = s.outfit as Record<string, unknown> | undefined
     if (o && typeof o === 'object')
       for (const { id: slot } of SLOTS) {
@@ -726,6 +740,39 @@ export function wear(g: Game, slot: Slot, id: string | undefined) {
   if (id && g.cat.mode === 'idle') {
     // new clothes get a good look
     flash(g, slot === 'coat' ? 'excited' : 'curious', 2, slot === 'coat' ? 'sparkle' : 'question')
+  }
+}
+
+// ---- room decor
+export const hasDecor = (g: Game, id: string) => {
+  const d = decorById(id)
+  return !!d && (isFree(d) || g.decorOwned.includes(id))
+}
+
+export function cantBuyDecor(g: Game, id: string): string | null {
+  const d = decorById(id)!
+  if (hasDecor(g, id)) return null
+  if (d.level && g.level < d.level) return `Unlocks at bond level ${d.level}`
+  if (g.coins < d.price) return 'Not enough coins'
+  return null
+}
+
+export function buyDecor(g: Game, id: string): boolean {
+  const d = decorById(id)
+  if (!d || hasDecor(g, id) || cantBuyDecor(g, id)) return false
+  g.coins -= d.price
+  g.decorOwned = [...g.decorOwned, id]
+  placeDecor(g, d.slot, id)
+  reward(g, 0, 3) // a nicer home is good for the bond
+  return true
+}
+
+export function placeDecor(g: Game, slot: DecorSlot, id: string) {
+  if (!hasDecor(g, id)) return
+  g.decor = { ...g.decor, [slot]: id }
+  if (g.cat.mode === 'idle') {
+    flash(g, 'curious', 2, 'question')
+    say(g, 'Mallow inspects the new look…', 2)
   }
 }
 

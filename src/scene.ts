@@ -1,10 +1,11 @@
 // Draws one frame of the room with Mallow in it, and answers "did that tap hit the cat?".
 import { FEATHER, LASER_DOT, LITTER_DOOR, LITTER_EYES, MARKS, STINK, STINK_LIGHT, animFps, animMark, headPos } from './sprites'
 import { PAD, catFrame } from './outfits'
+import { bedSprites } from './decor'
 import { drawSprite } from './render'
 import { ROOM } from './palette'
 import {
-  BED, BED_FRONT, BOX, BOX_FRONT, LITTER, ROOM_H, RUG, TOY_MOUSE, YARN, bedPos, bowlPos, bowlSprite, boxPos, litterPos, mousePos, roomCanvas, yarnPos,
+  BOX, BOX_FRONT, LITTER, ROOM_H, RUG, TOY_MOUSE, YARN, bedPos, bowlPos, bowlSprite, boxPos, litterPos, mousePos, roomCanvas, yarnPos,
 } from './room'
 import { FLOOR_Y, ROOM_W, inLitterBox, view, type Game } from './game'
 
@@ -24,7 +25,8 @@ const frameIndex = (v: ReturnType<typeof view>) => Math.floor(v.t * animFps(v.an
 
 export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
   ctx.imageSmoothingEnabled = false
-  ctx.drawImage(roomCanvas(), 0, 0, ROOM_W * S, ROOM_H * S)
+  ctx.drawImage(roomCanvas(g.decor), 0, 0, ROOM_W * S, ROOM_H * S)
+  const { bed: BED, front: BED_FRONT } = bedSprites(g.decor)
 
   const { v, left, top } = catBox(g)
   const i = frameIndex(v)

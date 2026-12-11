@@ -31,6 +31,7 @@ Vite + React + TypeScript, with no other libraries. The game scene is an HTML ca
 - `src/foods.ts` and `src/Kitchen.tsx`: the kitchen menu (prices, effects, Mallow's secret likes and dislikes) and its overlay.
 - `src/toys.ts` and `src/ToyBox.tsx`: the toy box (laser and feather mini-games, toy mouse, cardboard box, catnip).
 - `src/outfits.ts` and `src/Closet.tsx`: the wardrobe. Hats and glasses are stamped onto the head, neckwear hangs from the chin, clothes recolor the fur inside each pose's torso box, and coat and collar colors are palette swaps.
+- `src/decor.ts` and `src/Shop.tsx`: the decor shop. Each choice feeds a theme that `src/room.ts` paints the room from.
 - `src/sound.ts`: the purr and hiss, synthesized with Web Audio.
 - `src/scene.ts`: draws the room, props and Mallow in the right order each frame.
 - `src/ui.tsx`: pixel icons, overlay cards, stat chips and reward toasts.
