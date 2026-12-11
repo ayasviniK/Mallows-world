@@ -635,29 +635,45 @@ export function portrait(face: FaceName): Sprite {
 export const HEART = MARKS.heart
 
 // ============================================================================ litter box + UI icons
+// covered litter box: Mallow disappears inside; only their eyes peek out of the doorway
 export const LITTER = parse([
-  '......................',
-  '..oooooooooooooooooo..',
-  '.oNNNNNNNNNNNNNNNNNNo.',
-  'oNoooooooooooooooooooN',
-  'oNoXXxXXXXxXXXXXxXXoNo',
-  'oNoxXXXXxXXXXxXXXXXoNo',
-  'onNooooooooooooooooNno',
-  '.onNNNNNNNNNNNNNNNNno.',
-  '..onnnnnnnnnnnnnnnno..',
-  '...oooooooooooooooo...',
+  '........oooooooooooooo........',
+  '......ooBBBBBBNNNNNNNNoo......',
+  '....ooBBBBBBBNNNNNNNNNNNoo....',
+  '...oBBBBBBNNNNNNNNNNNNNNNno...',
+  '..oBBBBNNNNNNNNNNNNNNNNNNNno..',
+  '..oBBNNNNNNNooooooNNNNNNNNno..',
+  '..oBNNNNNNooeeeeeeooNNNNNNno..',
+  '.oBNNNNNNoeeeeeeeeeeoNNNNNNno.',
+  '.oBNNNNNNoeeeeeeeeeeoNNNNNNno.',
+  '.oNNNNNNNoeeeeeeeeeeoNNNNNNno.',
+  '.oNNNNNNNoeeeeeeeeeeoNNNNNNno.',
+  '.oNNNNNNNoeeeeeeeeeeoNNNNNNno.',
+  '.oNNNNNNNoeeeeeeeeeeoNNNNNNno.',
+  '.oNNNNNNNoeeeeeeeeeeoNNNNNNno.',
+  '.oNNNNNNNoeeeeeeeeeeoNNNNNNno.',
+  'oooooooooooooooooooooooooooooo',
+  'oUUUUUUUUUUUUUUUUUUUUUUUUUUUUo',
+  'ouuuuVuVuuuuuuuuuuuuuuuuuuuuuo',
+  'ouuuuuVuuuuuuuuuuuuuuuuVuVuuuo',
+  'ouuuuuuuuuuuuuuuuuuuuuuuVuuuuo',
+  '.oooooooooooooooooooooooooooo.',
 ])
-export const LITTER_DIRTY = parse([
-  '......................',
-  '..oooooooooooooooooo..',
-  '.oNNNNNNNNNNNNNNNNNNo.',
-  'oNoooooooooooooooooooN',
-  'oNoXXFFXXXxXXXXXFXXoNo',
-  'oNoxXXXXxXXXFFXXXXXoNo',
-  'onNooooooooooooooooNno',
-  '.onNNNNNNNNNNNNNNNNno.',
-  '..onnnnnnnnnnnnnnnno..',
-  '...oooooooooooooooo...',
+export const LITTER_DOOR = { x: 10, y: 7, w: 10, h: 8 } // the dark doorway, in box pixels
+export const LITTER_EYES = parse(['JJ..JJ']) // Mallow peeking out
+export const STINK = parse([
+  '.d...d...d.',
+  'd...d...d..',
+  '.d...d...d.',
+  '..d...d...d',
+  '.d...d...d.',
+])
+export const STINK_LIGHT = parse([
+  '.....d.',
+  '....d..',
+  '.....d.',
+  '......d',
+  '.....d.',
 ])
 export const COIN = parse([
   '..oooo..',
@@ -719,4 +735,112 @@ export const SPEAKER = parse([
   '..oo..o..',
   '...o.....',
 ])
-export const LITTER_FRONT = rowsFrom(LITTER, 6) // front wall, drawn over Mallow while they use the box
+
+// ============================================================================ foods (kitchen icons)
+const FOOD_KIBBLE = parse([
+  '............',
+  '.....oo.....',
+  '...ooFfoo...',
+  '..oFfFFfFo..',
+  '.oFFfoFFfFo.',
+  '.ofFFFfoFFo.',
+  'oFFfFFFFfFFo',
+  'oooooooooooo',
+])
+const FOOD_WET = parse([
+  '.oooooooooo.',
+  'oWWzWWWzWWWo',
+  'ozWWWzWWzWWo',
+  'oooooooooooo',
+  'osswssssssSo',
+  'oAAAAAAAAAao',
+  'oAICCAAAAAao',
+  'oAAAAAAAAAao',
+  'osssssssssSo',
+  '.oooooooooo.',
+])
+const FOOD_TUNA = parse([
+  '.oooooooooo.',
+  'oibiiibiiiio',
+  'oiiibiiibiio',
+  'oooooooooooo',
+  'osswssssssSo',
+  'oNNNNNNNNNno',
+  'oNBCCNNNNNno',
+  'oNNNNNNNNNno',
+  'osssssssssSo',
+  '.oooooooooo.',
+])
+const FOOD_CHICKEN = parse([
+  '......oooo..',
+  '....oollllo.',
+  '...olllClllo',
+  '...olllllllo',
+  '...ollllllqo',
+  '...olllllqqo',
+  '..owoqqqqqo.',
+  '.owwoooooo..',
+  'owwo........',
+  '.oo.........',
+])
+const FOOD_SALMON = parse([
+  '...oooooo...',
+  '..oEhEEhEoo.',
+  '.oEEhEEhEEEo',
+  'oEEhEEhEEhEo',
+  'oEhEEhEEhEEo',
+  '.oEEhEEhEEo.',
+  '..oooooooo..',
+])
+const FOOD_MILK = parse([
+  '....oooo....',
+  '....oNNo....',
+  '....oooo....',
+  '...oCCCco...',
+  '..oCCCCCco..',
+  '..oCNNNNco..',
+  '..oCNwwNco..',
+  '..oCNNNNco..',
+  '..oCCCCCco..',
+  '..oooooooo..',
+])
+const FOOD_PUMPKIN = parse([
+  '.....oo.....',
+  '.....oGo....',
+  '..oooooooo..',
+  '.otvttvttvo.',
+  'otttvtttvtto',
+  'othtvtttvtto',
+  'otttvtttvtto',
+  '.otvttvttvo.',
+  '..oooooooo..',
+])
+const FOOD_TREAT = parse([
+  '..ooooo...o.',
+  '.oFFfFFo.oFo',
+  'oFeFFFfFoFFo',
+  'oFFFfFFFFFo.',
+  'oFFFFfFFoFFo',
+  '.oFFfFFo.oFo',
+  '..ooooo...o.',
+])
+export const FOOD_ICONS = {
+  kibble: FOOD_KIBBLE,
+  wet: FOOD_WET,
+  tuna: FOOD_TUNA,
+  chicken: FOOD_CHICKEN,
+  salmon: FOOD_SALMON,
+  milk: FOOD_MILK,
+  pumpkin: FOOD_PUMPKIN,
+  treat: FOOD_TREAT,
+}
+
+/** The full bowl, with the kibble recolored to whatever food is in it. */
+export function bowlWith(dark: string, light: string): Sprite {
+  const out = { w: BOWL_FULL.w, h: BOWL_FULL.h, px: BOWL_FULL.px.slice() }
+  for (let i = 0; i < out.px.length; i++) {
+    if (out.px[i] === KEY.F) out.px[i] = KEY[dark]
+    else if (out.px[i] === KEY.f) out.px[i] = KEY[light]
+  }
+  return out
+}

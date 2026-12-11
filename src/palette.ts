@@ -44,6 +44,18 @@ export const PALETTE: (string | null)[] = [
   '#6e96a8', // 38 litter tray shade
   '#ecdebe', // 39 litter sand
   '#d6c4a0', // 40 litter sand shade
+  // litter hood + foods
+  '#cee4ec', // 41 hood highlight
+  '#ef8a5e', // 42 salmon / shrimp
+  '#f9c09c', // 43 salmon light
+  '#d9707a', // 44 tuna
+  '#ecca94', // 45 chicken
+  '#c99a5e', // 46 chicken shade
+  '#eb9440', // 47 pumpkin
+  '#bb6a2c', // 48 pumpkin shade
+  '#a8725a', // 49 pate
+  '#c9967a', // 50 pate light
+  '#a9c46e', // 51 stink green
 ]
 
 export const KEY: Record<string, number> = {
@@ -51,6 +63,7 @@ export const KEY: Record<string, number> = {
   e: 9, r: 10, R: 11, w: 12, k: 13, s: 14, S: 15, m: 16, K: 17, T: 18,
   U: 19, u: 20, V: 21, A: 22, a: 23, I: 24, F: 25, f: 26, Y: 27, y: 28, Z: 29, G: 30, g: 31, H: 32, P: 33, Q: 34,
   J: 35, j: 36, N: 37, n: 38, X: 39, x: 40,
+  B: 41, E: 42, h: 43, i: 44, l: 45, q: 46, t: 47, v: 48, z: 49, W: 50, d: 51,
 }
 
 // Room colors (drawn as flat rects, not sprites).

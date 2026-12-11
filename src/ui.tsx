@@ -25,8 +25,9 @@ export function PixelIcon({ sprite, scale = 2, label }: { sprite: Sprite; scale?
 }
 
 /** An overlay card. Closes on Escape, on the × button, or on a click outside the card. */
-export function Modal({ title, subtitle, icon, onClose, children }: {
+export function Modal({ title, subtitle, icon, wide, onClose, children }: {
   title: string
+  wide?: boolean
   subtitle?: string
   icon?: Sprite
   onClose: () => void
@@ -41,7 +42,7 @@ export function Modal({ title, subtitle, icon, onClose, children }: {
   }, [onClose])
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <section className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <header className="modal-head">
           {icon && <span className="modal-icon"><PixelIcon sprite={icon} scale={3} /></span>}
           <div>

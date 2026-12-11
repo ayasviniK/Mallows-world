@@ -1,6 +1,7 @@
 // The cozy room behind Mallow: painted once at 1x into an offscreen canvas, then scaled like a sprite.
 import { ROOM } from './palette'
-import { BED, BED_FRONT, BOWL_EMPTY, BOWL_FULL, LITTER, LITTER_DIRTY, LITTER_FRONT, PLANT, YARN, type Sprite } from './sprites'
+import { BED, BED_FRONT, BOWL_EMPTY, BOWL_FULL, LITTER, PLANT, YARN, type Sprite } from './sprites'
+import { foodById, type FoodId } from './foods'
 import { drawSprite } from './render'
 
 export const ROOM_W = 240
@@ -143,13 +144,13 @@ export function roomCanvas(): HTMLCanvasElement {
 
 const at = (s: Sprite, cx: number, bottom: number) => ({ x: Math.round(cx - s.w / 2), y: bottom - s.h })
 export const bedPos = () => at(BED, SPOTS.bed, FLOOR_Y + 4)
-export const bowlSprite = (full: boolean) => (full ? BOWL_FULL : BOWL_EMPTY)
+/** The bowl, showing whatever food is in it. */
+export const bowlSprite = (food: FoodId | null) => (food ? (foodById(food)?.bowl ?? BOWL_FULL) : BOWL_EMPTY)
 export const bowlPos = () => at(BOWL_EMPTY, SPOTS.bowl, FLOOR_Y + 4)
 /** The yarn gets nudged while Mallow plays with it. */
 export const yarnPos = (nudge: number) => {
   const p = at(YARN, SPOTS.yarn, FLOOR_Y + 2)
   return { x: p.x + nudge, y: p.y }
 }
-export const litterSprite = (dirt: number) => (dirt > 0 ? LITTER_DIRTY : LITTER)
 export const litterPos = () => at(LITTER, SPOTS.litter, FLOOR_Y + 3)
-export { BED, BED_FRONT, LITTER_FRONT, YARN }
+export { BED, BED_FRONT, BOWL_FULL, LITTER, YARN }

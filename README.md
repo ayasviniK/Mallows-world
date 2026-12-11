@@ -28,6 +28,7 @@ Vite + React + TypeScript, with no other libraries. The game scene is an HTML ca
 - `src/render.ts`: draws each sprite once to an offscreen canvas, then scales it up by a whole number with smoothing off.
 - `src/room.ts`: the room background and props.
 - `src/game.ts`: stats, the cat's behavior, actions, moods and saving.
+- `src/foods.ts` and `src/Kitchen.tsx`: the kitchen menu (prices, effects, Mallow's secret likes and dislikes) and its overlay.
 - `src/sound.ts`: the purr and hiss, synthesized with Web Audio.
 - `src/scene.ts`: draws the room, props and Mallow in the right order each frame.
 - `src/ui.tsx`: pixel icons, overlay cards, stat chips and reward toasts.

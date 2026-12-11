@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BAG, BOLT, CAMERA, COIN, HANGER, HEART, MARKS, SCOOP, SPEAKER, portrait, type Sprite } from './sprites'
-import { bowlSprite, YARN } from './room'
+import { BOWL_FULL, YARN } from './room'
+import { Kitchen } from './Kitchen'
 import { ROOM_H, ROOM_W, bubbleAnchor, drawScene, hitsCat } from './scene'
 import {
-  act, drainEvents, isAsleep, isBusy, load, message, mood, pet, reset, save, tick, view, xpNeeded,
+  act, drainEvents, isAsleep, isBusy, load, message, mood, pet, reset, save, serve, tick, view, xpNeeded,
   type Action, type Game, type GameEvent,
 } from './game'
 import { hiss, isMuted, purr, setMuted } from './sound'
@@ -22,9 +23,10 @@ function fit(w: number, h: number) {
   return { scale: 2, cssW }
 }
 
-const KEYS: Record<string, Action> = { f: 'feed', p: 'play', s: 'sleep', c: 'clean' }
+const KEYS: Record<string, Action | 'kitchen'> = { f: 'kitchen', p: 'play', s: 'sleep', c: 'clean' }
 
 function toastsFor(e: GameEvent): Omit<Toast, 'id'>[] {
+  if (e.kind === 'note') return [{ text: e.text ?? '', coins: e.coins || undefined, big: !e.coins }]
   if (e.kind === 'gift') return [{ text: `Daily gift! +${e.coins} coins`, coins: e.coins, big: true }]
   if (e.kind === 'level') return [{ text: `Bond level ${e.level}! +${e.coins} coins`, coins: e.coins, big: true }]
   const parts = []
@@ -41,7 +43,7 @@ export default function App() {
   const game = useRef<Game>(load())
   const [{ scale, cssW }, setFit] = useState({ scale: 2, cssW: ROOM_W * 2 })
   const [muted, setMutedState] = useState(isMuted)
-  const [modal, setModal] = useState<null | 'help'>(null)
+  const [modal, setModal] = useState<null | 'help' | 'kitchen'>(null)
   const [toasts, setToasts] = useState<Toast[]>([])
   const [, rerender] = useState(0)
   const nextToast = useRef(1)
@@ -103,7 +105,8 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.backdrop')) return
       const a = KEYS[e.key.toLowerCase()]
-      if (a) {
+      if (a === 'kitchen') setModal('kitchen')
+      else if (a) {
         act(game.current, a)
         rerender((n) => n + 1)
       }
@@ -221,7 +224,7 @@ export default function App() {
             </div>
           </div>
           <div className="chips" ref={chips}>
-            <StatChip label="Hunger" value={g.stats.hunger} icon={bowlSprite(true)} color="#e59a6b" />
+            <StatChip label="Hunger" value={g.stats.hunger} icon={BOWL_FULL} color="#e59a6b" />
             <StatChip label="Energy" value={g.stats.energy} icon={BOLT} color="#8fb8de" />
             <StatChip label="Happy" value={g.stats.happiness} icon={HEART} color="#e88fa6" />
             <StatChip label="Clean" value={g.stats.clean} icon={SCOOP} color="#8fc7b4" />
@@ -231,9 +234,9 @@ export default function App() {
 
       <nav className="dock" aria-label="Actions">
         <div className="dock-main">
-          <button onClick={() => doAct('feed')} disabled={busy}>
-            <PixelIcon sprite={bowlSprite(true)} scale={2} />
-            <span><b>Feed</b><small>fill the bowl</small></span>
+          <button onClick={() => setModal('kitchen')}>
+            <PixelIcon sprite={BOWL_FULL} scale={2} />
+            <span><b>Feed</b><small>open the kitchen</small></span>
             <kbd>F</kbd>
           </button>
           <button onClick={() => doAct('play')} disabled={busy}>
@@ -272,14 +275,27 @@ export default function App() {
 
       <Toasts toasts={toasts} />
 
+      {modal === 'kitchen' && (
+        <Modal title="Kitchen" subtitle="What's on the menu for Mallow?" icon={BOWL_FULL} wide onClose={() => setModal(null)}>
+          <Kitchen
+            game={g}
+            onServe={(id) => {
+              if (serve(g, id)) setModal(null)
+              rerender((n) => n + 1)
+            }}
+          />
+        </Modal>
+      )}
+
       {modal === 'help' && (
         <Modal title="Caring for Mallow" subtitle="a little silly · a little lazy · a lot of love" icon={portrait('happy')} onClose={() => setModal(null)}>
           <ul className="help">
             <li><b>Tap Mallow</b> to pet them. Gentle pets make Mallow purr. Jab too fast and you'll get a hiss.</li>
-            <li><b>Feed</b>, <b>Play</b> and <b>Sleep</b> keep hunger, happiness and energy up. They slowly drop over time.</li>
+            <li><b>Feed</b> opens the kitchen. Each food does something different, and Mallow has secret favourites (and one thing they really don't like). Serve meals at breakfast (7–10 am) or dinner (5–8 pm) for bonus coins, and don't serve the same thing every time.</li>
+            <li><b>Play</b> and <b>Sleep</b> keep happiness and energy up. All stats slowly drop over time.</li>
             <li><b>Clean</b> scoops the litter box. Mallow uses it on their own, and a dirty box makes everyone grumpy.</li>
             <li>Caring earns <b>coins</b> and <b>bond XP</b>. Every bond level gives bonus coins. Come back each day for a gift.</li>
-            <li>Shortcuts: <kbd>F</kbd> feed, <kbd>P</kbd> play, <kbd>S</kbd> sleep, <kbd>C</kbd> clean.</li>
+            <li>Shortcuts: <kbd>F</kbd> kitchen, <kbd>P</kbd> play, <kbd>S</kbd> sleep, <kbd>C</kbd> clean.</li>
           </ul>
           <div className="danger">
             <span>Start over with a brand-new Mallow?</span>
