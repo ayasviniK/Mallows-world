@@ -1,6 +1,7 @@
 // Game state and rules. No React, no canvas: App.tsx calls tick() every frame and draws view().
 import type { AnimName, FaceName, Mark } from './sprites'
 import { MOOD_MARK } from './sprites'
+import { FLOOR_Y, PLAY_X, ROOM_W, SPOTS } from './room'
 
 export type Stats = { hunger: number; energy: number; happiness: number } // 0-100, higher is better
 export type Action = 'feed' | 'play' | 'sleep'
@@ -20,13 +21,12 @@ export type Game = {
     nextQuirk: number
   }
   msg?: { text: string; until: number }
+  bowlFull: boolean
   time: number // seconds since load, drives flashes and messages
 }
 
-// ---- tuning (logical pixels / seconds)
-export const FLOOR_Y = 122
-export const ROOM_W = 240
-export const SPOTS = { bowl: 46, yarn: 196, bed: 120 } // where each action happens
+// ---- tuning (logical pixels / seconds). Room layout lives in room.ts.
+export { FLOOR_Y, ROOM_W, SPOTS }
 const MIN_X = 26
 const MAX_X = ROOM_W - 26
 const WALK_SPEED = 16
@@ -46,7 +46,8 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a)
 export function newGame(): Game {
   return {
     stats: { hunger: 80, energy: 80, happiness: 80 },
-    cat: { x: ROOM_W / 2, dir: 1, mode: 'idle', modeT: 0, targetX: ROOM_W / 2, idleFor: 2, nextQuirk: rand(10, 20) },
+    cat: { x: 92, dir: 1, mode: 'idle', modeT: 0, targetX: ROOM_W / 2, idleFor: 2, nextQuirk: rand(10, 20) },
+    bowlFull: false,
     time: 0,
   }
 }
@@ -161,7 +162,10 @@ export function tick(g: Game, dt: number) {
     case 'eat':
       s.hunger = clamp(s.hunger + (36 / EAT_TIME) * dt)
       s.happiness = clamp(s.happiness + (5 / EAT_TIME) * dt)
-      if (c.modeT >= EAT_TIME) arrive(g)
+      if (c.modeT >= EAT_TIME) {
+        g.bowlFull = false
+        arrive(g)
+      }
       break
     case 'play':
       s.happiness = clamp(s.happiness + (24 / PLAY_TIME) * dt)
@@ -219,13 +223,14 @@ export function act(g: Game, a: Action) {
       flash(g, 'blep', 2)
       return say(g, "Mallow isn't hungry right now.")
     }
+    g.bowlFull = true
     goTo(g, SPOTS.bowl, 'eat')
   } else if (a === 'play') {
     if (s.energy < 15) {
       flash(g, 'sleepy', 2, 'zzz')
       return say(g, 'Too tired to play…')
     }
-    goTo(g, SPOTS.yarn, 'play', s.energy > 40)
+    goTo(g, PLAY_X, 'play', s.energy > 40)
   } else {
     if (s.energy > 90) {
       flash(g, 'excited', 2, 'sparkle')

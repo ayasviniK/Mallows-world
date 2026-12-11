@@ -20,9 +20,53 @@ export const PALETTE: (string | null)[] = [
   '#e07f86', // 16 mouth / tongue
   '#6b5f78', // 17 bow highlight
   '#8fc3e8', // 18 tear
+  // props
+  '#a892ce', // 19 bed purple
+  '#806aaa', // 20 bed shade
+  '#cdbee8', // 21 bed light
+  '#d66c62', // 22 bowl red
+  '#aa4c48', // 23 bowl shade
+  '#f0a08c', // 24 bowl shine
+  '#96603c', // 25 kibble
+  '#c48c5a', // 26 kibble light
+  '#c880b8', // 27 yarn
+  '#96568c', // 28 yarn shade
+  '#e8b0d6', // 29 yarn light
+  '#6f9a5b', // 30 leaf
+  '#4d7442', // 31 leaf shade
+  '#9cc27f', // 32 leaf light
+  '#c7774f', // 33 pot
+  '#a0583a', // 34 pot shade
 ]
 
 export const KEY: Record<string, number> = {
   '.': 0, o: 1, D: 2, M: 3, L: 4, C: 5, c: 6, p: 7, b: 8,
   e: 9, r: 10, R: 11, w: 12, k: 13, s: 14, S: 15, m: 16, K: 17, T: 18,
+  U: 19, u: 20, V: 21, A: 22, a: 23, I: 24, F: 25, f: 26, Y: 27, y: 28, Z: 29, G: 30, g: 31, H: 32, P: 33, Q: 34,
+}
+
+// Room colors (drawn as flat rects, not sprites).
+export const ROOM = {
+  outline: '#3b2f2f',
+  wall: '#ead7c3',
+  wallStripe: '#e2cbb4',
+  wainscot: '#d9bfa6',
+  trim: '#b58d6e',
+  wood: '#8a5f45',
+  woodLight: '#a87c5e',
+  floor: '#c09372',
+  floorSeam: '#a97d5e',
+  shadow: '#a67a58',
+  skyNight: ['#353a63', '#3d4270', '#454b7d'],
+  skyDay: ['#9fcdeb', '#b0d8f0', '#c4e3f5'],
+  star: '#f6e7b0',
+  cloud: '#ffffff',
+  curtain: '#e8a5a0',
+  curtainFold: '#cf8a86',
+  rug: '#8fae74',
+  rugEdge: '#6f8f58',
+  rugInner: '#a5c28a',
+  lightWire: '#6b5f60',
+  bulbs: ['#f6d58a', '#f2a7a5', '#a9d4ee'],
+  books: ['#8e7cc3', '#c98a5c', '#7fa38a', '#e3b85c', '#d97f8c'],
 }

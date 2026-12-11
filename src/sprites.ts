@@ -507,3 +507,120 @@ export function headPos(anim: AnimName, i: number) {
   const f = a.frames[i % a.frames.length]
   return { x: f.hx, y: f.hy }
 }
+
+// ============================================================================ props
+// Cushion bed. When Mallow sleeps, rows from BED_LIP down are redrawn over the cat.
+export const BED = parse([
+  '............................................................',
+  '............................................................',
+  '.................oooooooooooooooooooooooooo.................',
+  '............oooooVVVVVVVVVVVVVVVVVVVVVVVVVVooooo............',
+  '.........oooVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVooo.........',
+  '.......ooVVVVVVVVVVVVVuuuuuuuuuuuuuuuuVVVVVVVVVVVVVoo.......',
+  '.....ooUUUUUUUUUuuuuuuuuuuuuuuuuuuuuuuuuuuuuUUUUUUUUUoo.....',
+  '....oUUUUUUUUuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuUUUUUUUUo....',
+  '...oUUUUUUUuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuUUUUUUUo...',
+  '..oUUUUUUUuUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUuUUUUUUUo..',
+  '.oUUUUUUUUVUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUVUUUUUUUUo.',
+  '.oUUUUUUUUVVVUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUVVUUUUUUUUUo.',
+  '.oUUUUUUUUUVVVVVUUUUUUUUUUUUUUUUUUUUUUUUUUUUVVVVVUUUUUUUUUo.',
+  '..oUUUUUUUUUUVUVVVVVVVUUUUUUUUUUUUUUUUVVVVVVVVVUUUUUUUUUUo..',
+  '...oUUUUUUUUUUUUVVVVVUVVVVVVVVVVVVVVVVVVVVUVUUUUUUUUUUUUo...',
+  '....oUUUUUUUUUUUUUUUUUVVVVVVUVVVVVVUVVUUUUUUUUUUUUUUUUUo....',
+  '.....ooUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUoo.....',
+  '.......oouuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuoo.......',
+  '.........ooouuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuooo.........',
+  '............ooooouuuuuuuuuuuuuuuuuuuuuuuuuuooooo............',
+  '.................oooooooooooooooooooooooooo.................',
+])
+
+export const BOWL_EMPTY = parse([
+  '....................',
+  '....................',
+  '..oooooooooooooooo..',
+  '.oaaaaaaaaaaaaaaaao.',
+  '.oIIAAAAAAAAAAAAAAo.',
+  '..oIAAAAAAAAAAAAAo..',
+  '..oAAAAAAAAAAAAAAo..',
+  '...oaaaaaaaaaaaao...',
+  '....oooooooooooo....',
+])
+
+export const BOWL_FULL = parse([
+  '......oo.oo.oo......',
+  '....ooFfoFfoFfoo....',
+  '..ooFfFFfFFfFFfFoo..',
+  '.oFFfFFFFfFFFFfFFFo.',
+  '.oIIAAAAAAAAAAAAAAo.',
+  '..oIAAAAAAAAAAAAAo..',
+  '..oAAAAAAAAAAAAAAo..',
+  '...oaaaaaaaaaaaao...',
+  '....oooooooooooo....',
+])
+
+export const YARN = parse([
+  '....ooooo.....',
+  '..ooZZYYYoo...',
+  '.oZZYYyYYYYo..',
+  '.oZYYyYYYyYo..',
+  'oZYYyYYYyYYYo.',
+  'oYYyYYYyYYYyo.',
+  'oYyYYYyYYYyYo.',
+  'oYYYYyYYYyYYo.',
+  '.oYYyYYYyYYo..',
+  '.oyYYYYyYYyo..',
+  '..ooyyyyyoo.oo',
+  '....ooooo.oo..',
+])
+
+export const PLANT = parse([
+  '........oo..........',
+  '.......oHGo....oo...',
+  '..oo...oHGGo..oHo...',
+  '.oHGo..oGGGo.oHGo...',
+  '.oHGGo.oGgGo.oGGo...',
+  '..oGGGooGgGooGGo....',
+  '...oGgGoGgGoGgo.oo..',
+  '.oo.oGgGGgGGgo.oHGo.',
+  'oHGo.ogGgGgGo.oHGGo.',
+  'oGGGooggGggggoGGGo..',
+  '.oGgGgGgggggGgGgo...',
+  '..ooGgggggggggoo....',
+  '....oogggggggo......',
+  '...oooooooooooo.....',
+  '...oPPPPPPPPPPo.....',
+  '...oQQQQQQQQQQo.....',
+  '....oPPPPPPPPo......',
+  '....oPPPPPPPPo......',
+  '....oPPPPPPPQo......',
+  '.....oQQQQQQo.......',
+  '......oooooo........',
+])
+
+export const BOLT = parse([
+  '..oooo',
+  '.oRRo.',
+  '.oRo..',
+  'oRRRRo',
+  '..oRo.',
+  '.oRo..',
+  '.oo...',
+])
+
+/** A copy of a sprite with every row above `y0` cleared (for drawing a prop's front edge over the cat). */
+export function rowsFrom(s: Sprite, y0: number): Sprite {
+  const px = s.px.slice()
+  px.fill(0, 0, y0 * s.w)
+  return { w: s.w, h: s.h, px }
+}
+export const BED_LIP = 12
+export const BED_FRONT = rowsFrom(BED, BED_LIP)
+
+const portraits = new Map<FaceName, Sprite>()
+/** Just the head with a face, for UI portraits. */
+export function portrait(face: FaceName): Sprite {
+  let s = portraits.get(face)
+  if (!s) portraits.set(face, (s = headWith(face, false)))
+  return s
+}
+export const HEART = MARKS.heart
