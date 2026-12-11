@@ -29,4 +29,10 @@ Vite + React + TypeScript, with no other libraries. The game scene is an HTML ca
 - `src/room.ts`: the room background and props.
 - `src/game.ts`: stats, the cat's behavior, actions, moods and saving.
 - `src/sound.ts`: the purr and hiss, synthesized with Web Audio.
-- `src/App.tsx`: the game loop and UI.
+- `src/scene.ts`: draws the room, props and Mallow in the right order each frame.
+- `src/ui.tsx`: pixel icons, overlay cards, stat chips and reward toasts.
+- `src/App.tsx`: the game loop and the screen layout (top bar, room, dock).
+
+## Credits
+
+Titles use [Pixelify Sans](https://github.com/google/fonts/tree/main/ofl/pixelifysans), under the SIL Open Font License (`src/assets/fonts/OFL.txt`).

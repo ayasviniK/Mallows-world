@@ -3,9 +3,11 @@ import type { AnimName, FaceName, Mark } from './sprites'
 import { MOOD_MARK } from './sprites'
 import { FLOOR_Y, PLAY_X, ROOM_W, SPOTS } from './room'
 
-export type Stats = { hunger: number; energy: number; happiness: number } // 0-100, higher is better
-export type Action = 'feed' | 'play' | 'sleep'
-type Mode = 'idle' | 'walk' | 'run' | 'eat' | 'play' | 'sleep' | 'sad' | 'hop' | 'purr' | 'hiss'
+export type Stats = { hunger: number; energy: number; happiness: number; clean: number } // 0-100, higher is better
+export type Action = 'feed' | 'play' | 'sleep' | 'clean'
+type Mode = 'idle' | 'walk' | 'run' | 'eat' | 'play' | 'sleep' | 'sad' | 'hop' | 'purr' | 'hiss' | 'litter'
+/** Things the UI should celebrate: coins earned, bond XP, level-ups, the daily gift. */
+export type GameEvent = { kind: 'reward' | 'level' | 'gift'; coins: number; xp: number; level?: number }
 
 export type Game = {
   stats: Stats
@@ -15,15 +17,23 @@ export type Game = {
     mode: Mode
     modeT: number // seconds in current mode
     targetX: number
-    goal?: 'eat' | 'play' | 'sleep' // what to do on arrival at targetX
+    goal?: 'eat' | 'play' | 'sleep' | 'litter' // what to do on arrival at targetX
     idleFor: number
     flash?: { face: FaceName; mark?: Mark; until: number } // short reaction face (pet, refusals, quirks)
     nextQuirk: number
     purrUntil: number
     taps: number[] // recent pet times, to notice rapid tapping
+    nextLitter: number // when Mallow next wants the litter box
   }
   msg?: { text: string; until: number }
   bowlFull: boolean
+  litter: number // 0 = freshly scooped, up to 3 = needs scooping badly
+  coins: number
+  xp: number // bond XP towards the next level
+  level: number
+  lastDaily: string // date of the last daily gift
+  petRewardAt: number // pets only pay out once in a while
+  events: GameEvent[]
   time: number // seconds since load, drives flashes and messages
 }
 
@@ -33,7 +43,9 @@ const MIN_X = 26
 const MAX_X = ROOM_W - 26
 const WALK_SPEED = 16
 const RUN_SPEED = 42
-const DECAY = { hunger: 2 / 60, energy: 1.5 / 60, happiness: 1 / 60 } // per second awake (2, 1.5, 1 per minute)
+const DECAY = { hunger: 2 / 60, energy: 1.5 / 60, happiness: 1 / 60, clean: 1 / 60 } // per second awake (per minute: 2, 1.5, 1, 1)
+const LITTER_TIME = 3
+const DAILY_GIFT = 15
 const OFFLINE_RATE = 0.25 // time away decays at a quarter speed
 const OFFLINE_CAP = 8 * 3600
 const EAT_TIME = 3
@@ -51,19 +63,75 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a)
 
 export function newGame(): Game {
   return {
-    stats: { hunger: 80, energy: 80, happiness: 80 },
-    cat: { x: 92, dir: 1, mode: 'idle', modeT: 0, targetX: ROOM_W / 2, idleFor: 2, nextQuirk: rand(10, 20), purrUntil: 0, taps: [] },
+    stats: { hunger: 80, energy: 80, happiness: 80, clean: 90 },
+    cat: {
+      x: 92, dir: 1, mode: 'idle', modeT: 0, targetX: ROOM_W / 2, idleFor: 2,
+      nextQuirk: rand(10, 20), purrUntil: 0, taps: [], nextLitter: rand(60, 120),
+    },
     bowlFull: false,
+    litter: 0,
+    coins: 30,
+    xp: 0,
+    level: 1,
+    lastDaily: '',
+    petRewardAt: -999,
+    events: [],
     time: 0,
   }
 }
 
+// ---- coins + bond level
+/** Bond XP needed to go from `level` to the next one. */
+export const xpNeeded = (level: number) => 30 + level * 20
+
+function reward(g: Game, coins: number, xp: number) {
+  g.coins += coins
+  g.xp += xp
+  g.events.push({ kind: 'reward', coins, xp })
+  while (g.xp >= xpNeeded(g.level)) {
+    g.xp -= xpNeeded(g.level)
+    g.level++
+    g.coins += 10
+    g.events.push({ kind: 'level', coins: 10, xp: 0, level: g.level })
+  }
+}
+
+/** Hand the UI whatever happened since it last asked. */
+export function drainEvents(g: Game): GameEvent[] {
+  const e = g.events
+  g.events = []
+  return e
+}
+
+const today = () => new Date().toLocaleDateString('en-CA') // yyyy-mm-dd, local time
+
+function dailyGift(g: Game) {
+  if (g.lastDaily === today()) return
+  g.lastDaily = today()
+  g.coins += DAILY_GIFT
+  g.events.push({ kind: 'gift', coins: DAILY_GIFT, xp: 0 })
+}
+
 // ---- save / load
-const SAVE_KEY = 'mallow-pixel-save-v1'
-type Save = { v: 1; stats: Stats; savedAt: number; asleep: boolean }
+const SAVE_KEY = 'mallow-pixel-save-v2'
+const OLD_SAVE_KEY = 'mallow-pixel-save-v1' // phase-d saves are carried over
+type Save = {
+  v: 2
+  stats: Stats
+  coins: number
+  xp: number
+  level: number
+  litter: number
+  lastDaily: string
+  savedAt: number
+  asleep: boolean
+}
 
 export function save(g: Game) {
-  const s: Save = { v: 1, stats: g.stats, savedAt: Date.now(), asleep: g.cat.mode === 'sleep' }
+  const s: Save = {
+    v: 2, stats: g.stats, coins: g.coins, xp: g.xp, level: g.level, litter: g.litter,
+    lastDaily: g.lastDaily, savedAt: Date.now(), asleep: g.cat.mode === 'sleep',
+  }
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(s))
   } catch {
@@ -71,37 +139,60 @@ export function save(g: Game) {
   }
 }
 
+function read(key: string): Record<string, unknown> | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? 'null')
+    return v && typeof v === 'object' ? v : null
+  } catch {
+    return null
+  }
+}
+
 export function load(): Game {
   const g = newGame()
-  let s: Partial<Save> | null = null
-  try {
-    s = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null')
-  } catch {
-    s = null
+  const s = read(SAVE_KEY) ?? read(OLD_SAVE_KEY)
+  const st = s?.stats as Partial<Stats> | undefined
+  if (s && st && (s.v === 1 || s.v === 2)) {
+    const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d)
+    g.stats = {
+      hunger: clamp(num(st.hunger, 80)),
+      energy: clamp(num(st.energy, 80)),
+      happiness: clamp(num(st.happiness, 80)),
+      clean: clamp(num(st.clean, 90)),
+    }
+    g.coins = Math.max(0, Math.floor(num(s.coins, 30)))
+    g.level = Math.max(1, Math.floor(num(s.level, 1)))
+    g.xp = Math.max(0, Math.floor(num(s.xp, 0)))
+    g.litter = Math.max(0, Math.min(3, Math.floor(num(s.litter, 0))))
+    g.lastDaily = typeof s.lastDaily === 'string' ? s.lastDaily : ''
+    // Catch up on time away, gently.
+    const savedAt = num(s.savedAt, Date.now())
+    const away = Math.min(Math.max(0, (Date.now() - savedAt) / 1000), OFFLINE_CAP)
+    const t = away * OFFLINE_RATE
+    g.stats.hunger = clamp(g.stats.hunger - DECAY.hunger * t)
+    g.stats.happiness = clamp(g.stats.happiness - DECAY.happiness * t)
+    g.stats.clean = clamp(g.stats.clean - DECAY.clean * t)
+    g.stats.energy = clamp(s.asleep ? g.stats.energy + 5 * t : g.stats.energy - DECAY.energy * t)
+    if (away > 2 * 3600) g.litter = Math.min(3, g.litter + 1) // Mallow didn't wait for you
+    if (s.asleep && g.stats.energy < 100) {
+      g.cat.x = SPOTS.bed
+      setMode(g, 'sleep')
+    }
   }
-  if (!s || s.v !== 1 || !s.stats) return g
-  const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v) : d)
-  g.stats = { hunger: num(s.stats.hunger, 80), energy: num(s.stats.energy, 80), happiness: num(s.stats.happiness, 80) }
-  // Catch up on time away, gently.
-  const away = typeof s.savedAt === 'number' ? Math.min(Math.max(0, (Date.now() - s.savedAt) / 1000), OFFLINE_CAP) : 0
-  const t = away * OFFLINE_RATE
-  g.stats.hunger = clamp(g.stats.hunger - DECAY.hunger * t)
-  g.stats.happiness = clamp(g.stats.happiness - DECAY.happiness * t)
-  g.stats.energy = clamp(s.asleep ? g.stats.energy + 5 * t : g.stats.energy - DECAY.energy * t)
-  if (s.asleep && g.stats.energy < 100) {
-    g.cat.x = SPOTS.bed
-    setMode(g, 'sleep')
-  }
+  dailyGift(g)
   return g
 }
 
 export function reset(): Game {
   try {
     localStorage.removeItem(SAVE_KEY)
+    localStorage.removeItem(OLD_SAVE_KEY)
   } catch {
     // ignore
   }
-  return newGame()
+  const g = newGame()
+  dailyGift(g)
+  return g
 }
 
 // ---- behaviour
@@ -137,7 +228,7 @@ function arrive(g: Game) {
   }
 }
 
-const busy = (g: Game) => g.cat.goal !== undefined || ['eat', 'play', 'sleep', 'hop', 'hiss'].includes(g.cat.mode)
+const busy = (g: Game) => g.cat.goal !== undefined || ['eat', 'play', 'sleep', 'hop', 'hiss', 'litter'].includes(g.cat.mode)
 
 export function tick(g: Game, dt: number) {
   dt = Math.min(dt, 0.25) // tab switches shouldn't teleport the cat
@@ -149,9 +240,10 @@ export function tick(g: Game, dt: number) {
   // stats
   const asleep = c.mode === 'sleep'
   s.hunger = clamp(s.hunger - DECAY.hunger * dt * (asleep ? 0.5 : 1))
+  s.clean = clamp(s.clean - DECAY.clean * dt * (g.litter >= 2 ? 2 : 1)) // a full litter box makes everything grubby
   if (!asleep) {
     s.energy = clamp(s.energy - DECAY.energy * dt)
-    const needy = s.hunger < LOW || s.energy < LOW
+    const needy = s.hunger < LOW || s.energy < LOW || s.clean < LOW
     s.happiness = clamp(s.happiness - DECAY.happiness * dt * (needy ? 2 : 1))
   }
 
@@ -170,6 +262,8 @@ export function tick(g: Game, dt: number) {
       s.happiness = clamp(s.happiness + (5 / EAT_TIME) * dt)
       if (c.modeT >= EAT_TIME) {
         g.bowlFull = false
+        reward(g, 2, 6)
+        c.nextLitter = Math.min(c.nextLitter, g.time + rand(40, 80)) // what goes in...
         arrive(g)
       }
       break
@@ -177,12 +271,16 @@ export function tick(g: Game, dt: number) {
       s.happiness = clamp(s.happiness + (24 / PLAY_TIME) * dt)
       s.energy = clamp(s.energy - (14 / PLAY_TIME) * dt)
       s.hunger = clamp(s.hunger - (4 / PLAY_TIME) * dt)
-      if (c.modeT >= PLAY_TIME) setMode(g, 'hop') // a happy little hop to finish
+      if (c.modeT >= PLAY_TIME) {
+        reward(g, 3, 8)
+        setMode(g, 'hop') // a happy little hop to finish
+      }
       break
     case 'sleep':
       s.energy = clamp(s.energy + 5 * dt)
       if (s.energy >= 100) {
         arrive(g)
+        reward(g, 0, 5)
         say(g, 'Mallow woke up refreshed!')
       }
       break
@@ -194,6 +292,15 @@ export function tick(g: Game, dt: number) {
       break
     case 'purr':
       if (g.time >= c.purrUntil) arrive(g)
+      break
+    case 'litter':
+      if (c.modeT >= LITTER_TIME) {
+        g.litter = Math.min(3, g.litter + 1)
+        s.clean = clamp(s.clean - 8)
+        c.nextLitter = g.time + rand(150, 300)
+        say(g, g.litter >= 2 ? 'Mallow used the litter box… it could use a scoop.' : 'Mallow used the litter box.')
+        arrive(g)
+      }
       break
     case 'hiss':
       // after the hiss, stomp off somewhere else, still cross
@@ -209,6 +316,8 @@ export function tick(g: Game, dt: number) {
         goTo(g, SPOTS.bed, 'sleep')
       } else if (s.happiness < 20 && c.modeT > 1) {
         setMode(g, 'sad')
+      } else if (g.time >= c.nextLitter) {
+        goTo(g, SPOTS.litter, 'litter')
       } else if (c.modeT >= c.idleFor) {
         const zoomies = s.happiness > 80 && s.energy > 70 && Math.random() < 0.3
         const range = s.energy < LOW ? 30 : 90 // tired cats don't go far
@@ -233,6 +342,16 @@ export function act(g: Game, a: Action) {
     flash(g, 'grumpy', 2, 'anger')
     say(g, 'Mallow was woken up. Hmph.')
     return
+  }
+  if (a === 'clean') {
+    // scooping is your job, so it works whatever Mallow is up to
+    if (g.litter === 0 && s.clean > 90) return say(g, 'Everything is already spotless!')
+    const wasDirty = g.litter > 0
+    g.litter = 0
+    s.clean = clamp(s.clean + 35)
+    reward(g, wasDirty ? 3 : 0, 5)
+    if (g.cat.mode === 'idle') flash(g, 'happy', 1.5, 'sparkle')
+    return say(g, 'Scooped! Fresh and clean.')
   }
   if (busy(g)) return
   if (a === 'feed') {
@@ -292,6 +411,10 @@ export function pet(g: Game): PetResult {
   }
   // a longer purr gives a little less each time, so spamming isn't the best way to cheer Mallow up
   if (!hasty) g.stats.happiness = clamp(g.stats.happiness + (c.mode === 'purr' ? 4 : 8))
+  if (!hasty && g.time - g.petRewardAt > 20) {
+    g.petRewardAt = g.time
+    reward(g, 1, 2)
+  }
   c.flash = undefined
   if (c.mode !== 'purr') setMode(g, 'purr')
   c.purrUntil = g.time + PURR_TIME
@@ -307,7 +430,9 @@ export function mood(g: Game): { face: FaceName; why: string } {
   if (m === 'play' || m === 'run' || m === 'hop') return { face: 'excited', why: 'playing' }
   if (m === 'purr') return { face: 'happy', why: 'purring' }
   if (m === 'hiss') return { face: 'grumpy', why: 'annoyed' }
+  if (m === 'litter') return { face: 'neutral', why: 'busy in the litter box' }
   if (s.hunger < LOW) return { face: 'grumpy', why: 'hungry' }
+  if (s.clean < LOW) return { face: 'grumpy', why: g.litter > 0 ? 'the litter box is dirty' : 'feeling grubby' }
   if (s.energy < LOW) return { face: 'sleepy', why: 'tired' }
   if (s.happiness < 20) return { face: 'sad', why: 'lonely' }
   if (s.happiness >= 75 && s.hunger >= 50 && s.energy >= 50) return { face: 'happy', why: 'content' }
@@ -316,7 +441,7 @@ export function mood(g: Game): { face: FaceName; why: string } {
 
 const ANIM_FOR: Record<Mode, AnimName> = {
   idle: 'idle', walk: 'walk', run: 'run', eat: 'eat', play: 'play', sleep: 'sleep', sad: 'hurt', hop: 'jump',
-  purr: 'purr', hiss: 'hiss',
+  purr: 'purr', hiss: 'hiss', litter: 'idle',
 }
 
 export type View = { anim: AnimName; t: number; face: FaceName; mark?: Mark; flip: boolean; x: number; lift: number }
@@ -337,3 +462,4 @@ export function view(g: Game): View {
 export const message = (g: Game) => (g.msg && g.msg.until > g.time ? g.msg.text : '')
 export const isAsleep = (g: Game) => g.cat.mode === 'sleep'
 export const isBusy = busy
+export const inLitterBox = (g: Game) => g.cat.mode === 'litter'

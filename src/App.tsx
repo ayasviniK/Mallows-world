@@ -1,19 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
-import { BOLT, HEART, MARKS, animFps, animMark, frameSprite, headPos, portrait, type Sprite } from './sprites'
-import { drawSprite } from './render'
-import { ROOM } from './palette'
-import { BED, BED_FRONT, ROOM_H, RUG, YARN, bedPos, bowlPos, bowlSprite, roomCanvas, yarnPos } from './room'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { BAG, BOLT, CAMERA, COIN, HANGER, HEART, MARKS, SCOOP, SPEAKER, portrait, type Sprite } from './sprites'
+import { bowlSprite, YARN } from './room'
+import { ROOM_H, ROOM_W, bubbleAnchor, drawScene, hitsCat } from './scene'
 import {
-  FLOOR_Y, ROOM_W, act, isAsleep, isBusy, load, message, mood, pet, reset, save, tick, view,
-  type Action, type Game,
+  act, drainEvents, isAsleep, isBusy, load, message, mood, pet, reset, save, tick, view, xpNeeded,
+  type Action, type Game, type GameEvent,
 } from './game'
 import { hiss, isMuted, purr, setMuted } from './sound'
+import { Modal, PixelIcon, StatChip, Toasts, type Toast } from './ui'
 
-const FW = 44
-const FH = 32
-const SLEEP_LIFT = 2 // sleeping Mallow sinks into the cushion
-
-const BORDER = 8 // frame border, both sides
+const BORDER = 8 // room frame border, both sides
 
 /**
  * Fit the room into the space it has. Normally the largest whole-number scale, so every pixel is
@@ -26,132 +22,47 @@ function fit(w: number, h: number) {
   return { scale: 2, cssW }
 }
 
-function catBox(g: Game) {
-  const v = view(g)
-  const lift = v.anim === 'sleep' ? SLEEP_LIFT : v.lift
-  return { v, left: Math.round(v.x) - FW / 2, top: FLOOR_Y - FH - lift }
+const KEYS: Record<string, Action> = { f: 'feed', p: 'play', s: 'sleep', c: 'clean' }
+
+function toastsFor(e: GameEvent): Omit<Toast, 'id'>[] {
+  if (e.kind === 'gift') return [{ text: `Daily gift! +${e.coins} coins`, coins: e.coins, big: true }]
+  if (e.kind === 'level') return [{ text: `Bond level ${e.level}! +${e.coins} coins`, coins: e.coins, big: true }]
+  const parts = []
+  if (e.coins) parts.push(`+${e.coins}`)
+  if (e.xp) parts.push(`${e.coins ? ' · ' : ''}+${e.xp} bond`)
+  return parts.length ? [{ text: parts.join(''), coins: e.coins }] : []
 }
-
-const frameIndex = (v: ReturnType<typeof view>) => Math.floor(v.t * animFps(v.anim))
-
-function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
-  ctx.imageSmoothingEnabled = false
-  ctx.drawImage(roomCanvas(), 0, 0, ROOM_W * S, ROOM_H * S)
-
-  const { v, left, top } = catBox(g)
-  const i = frameIndex(v)
-  const bed = bedPos()
-  const bowl = bowlPos()
-  const playing = v.anim === 'play'
-  // yarn rolls a little when the paw swipes it
-  const yarn = yarnPos(playing ? [0, 2, 1, 2][i % 4] : 0)
-  const eating = v.anim === 'eat'
-  const asleep = v.anim === 'sleep'
-
-  // behind the cat
-  drawSprite(ctx, BED, bed.x * S, bed.y * S, S)
-  if (!eating) drawSprite(ctx, bowlSprite(g.bowlFull), bowl.x * S, bowl.y * S, S)
-  if (!playing) drawSprite(ctx, YARN, yarn.x * S, yarn.y * S, S)
-
-  // soft floor shadow (not when curled up in bed)
-  if (!asleep) {
-    const w = v.anim === 'walk' || v.anim === 'run' || v.anim === 'jump' ? 34 : 28
-    const cx = Math.round(v.x) + (v.flip ? 1 : -1)
-    ctx.fillStyle = Math.abs(cx - RUG.x) < RUG.rx - 6 ? ROOM.rugEdge : ROOM.shadow
-    ctx.fillRect((cx - w / 2) * S, (FLOOR_Y - 1) * S, w * S, S)
-    ctx.fillRect((cx - w / 2 + 3) * S, FLOOR_Y * S, (w - 6) * S, S)
-  }
-
-  drawSprite(ctx, frameSprite(v.anim, i, v.face), left * S, top * S, S, v.flip)
-
-  // in front of the cat
-  if (asleep) drawSprite(ctx, BED_FRONT, bed.x * S, bed.y * S, S)
-  if (eating) drawSprite(ctx, bowlSprite(g.bowlFull), bowl.x * S, bowl.y * S, S)
-  if (playing) drawSprite(ctx, YARN, yarn.x * S, yarn.y * S, S)
-
-  const markName = v.mark ?? animMark(v.anim)
-  if (markName) {
-    const m = MARKS[markName]
-    const h = headPos(v.anim, i)
-    const mx = Math.min(h.x + 30, FW - 4)
-    const bob = Math.floor(g.time * 2) % 2
-    const x = v.flip ? FW - mx - m.w : mx
-    drawSprite(ctx, m, (left + x) * S, (top + h.y - (v.anim === 'sleep' ? 9 : 4) - bob) * S, S)
-  }
-}
-
-/** Pixel-accurate hit test against the cat's current frame (with a 1px grace border). */
-function hitsCat(g: Game, lx: number, ly: number) {
-  const { v, left, top } = catBox(g)
-  const s = frameSprite(v.anim, frameIndex(v), v.face)
-  for (let dy = -1; dy <= 1; dy++)
-    for (let dx = -1; dx <= 1; dx++) {
-      let x = Math.floor(lx - left) + dx
-      const y = Math.floor(ly - top) + dy
-      if (v.flip) x = s.w - 1 - x
-      if (x >= 0 && y >= 0 && x < s.w && y < s.h && s.px[y * s.w + x] !== 0) return true
-    }
-  return false
-}
-
-/** A sprite as a small crisp icon for the UI. */
-function PixelIcon({ sprite, scale = 3, label }: { sprite: Sprite; scale?: number; label?: string }) {
-  const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const ctx = ref.current!.getContext('2d')!
-    ctx.clearRect(0, 0, sprite.w * scale, sprite.h * scale)
-    drawSprite(ctx, sprite, 0, 0, scale)
-  }, [sprite, scale])
-  return (
-    <canvas
-      ref={ref}
-      width={sprite.w * scale}
-      height={sprite.h * scale}
-      className="pixel icon"
-      role={label ? 'img' : undefined}
-      aria-label={label}
-      aria-hidden={label ? undefined : true}
-    />
-  )
-}
-
-function Stat({ label, value, icon, color }: { label: string; value: number; icon: Sprite; color: string }) {
-  const v = Math.round(value)
-  return (
-    <div className={`stat${v < 25 ? ' low' : ''}`}>
-      <span className="stat-icon"><PixelIcon sprite={icon} scale={2} /></span>
-      <span className="stat-label">{label}</span>
-      <div className="bar" role="meter" aria-label={label} aria-valuenow={v} aria-valuemin={0} aria-valuemax={100}>
-        <div className="fill" style={{ width: `${v}%`, background: color }} />
-      </div>
-      <span className="stat-num">{v}</span>
-    </div>
-  )
-}
-
-const KEYS: Record<string, Action> = { f: 'feed', p: 'play', s: 'sleep' }
 
 export default function App() {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const game = useRef<Game>(load())
   const stage = useRef<HTMLDivElement>(null)
+  const chips = useRef<HTMLDivElement>(null)
+  const bubble = useRef<HTMLDivElement>(null)
+  const game = useRef<Game>(load())
   const [{ scale, cssW }, setFit] = useState({ scale: 2, cssW: ROOM_W * 2 })
   const [muted, setMutedState] = useState(isMuted)
+  const [modal, setModal] = useState<null | 'help'>(null)
+  const [toasts, setToasts] = useState<Toast[]>([])
   const [, rerender] = useState(0)
+  const nextToast = useRef(1)
   // dev-only handle so automated checks can read stats and find the cat
   if (import.meta.env.DEV) (window as unknown as { mallow: typeof game }).mallow = game
 
+  // size the room to the stage (minus the chips row, when chips sit under the room on small screens)
   useEffect(() => {
     const el = stage.current!
-    const ro = new ResizeObserver(() => {
-      const next = fit(el.clientWidth, el.clientHeight)
+    const measure = () => {
+      const c = chips.current
+      const under = c && getComputedStyle(c).position === 'static' ? c.offsetHeight + 8 : 0
+      const next = fit(el.clientWidth, el.clientHeight - under)
       setFit((cur) => (cur.scale === next.scale && cur.cssW === next.cssW ? cur : next))
-    })
+    }
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
 
-  // game loop
+  // game loop: simulate, draw, and keep the speech bubble over Mallow's head
   useEffect(() => {
     const ctx = canvas.current!.getContext('2d')!
     let raf = 0
@@ -161,20 +72,36 @@ export default function App() {
       last = t
       tick(game.current, dt)
       drawScene(ctx, game.current, scale)
+      const b = bubble.current
+      if (b) {
+        const a = bubbleAnchor(game.current)
+        b.style.left = `${(a.x / ROOM_W) * 100}%`
+        b.style.top = `${(a.y / ROOM_H) * 100}%`
+      }
       raf = requestAnimationFrame(frame)
     }
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
   }, [scale])
 
-  // UI refresh, autosave, keyboard shortcuts
+  const pushToasts = useCallback((events: GameEvent[]) => {
+    const fresh = events.flatMap(toastsFor).map((t) => ({ ...t, id: nextToast.current++ }))
+    if (!fresh.length) return
+    setToasts((cur) => [...cur, ...fresh].slice(-4))
+    for (const t of fresh) setTimeout(() => setToasts((cur) => cur.filter((x) => x.id !== t.id)), t.big ? 3600 : 2200)
+  }, [])
+
+  // UI refresh, rewards, autosave, keyboard shortcuts
   useEffect(() => {
-    const ui = setInterval(() => rerender((n) => n + 1), 200)
+    const ui = setInterval(() => {
+      pushToasts(drainEvents(game.current))
+      rerender((n) => n + 1)
+    }, 200)
     const autosave = setInterval(() => save(game.current), 5000)
     const flush = () => save(game.current)
     const onVis = () => document.visibilityState === 'hidden' && flush()
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).tagName === 'INPUT') return
+      if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.backdrop')) return
       const a = KEYS[e.key.toLowerCase()]
       if (a) {
         act(game.current, a)
@@ -191,7 +118,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVis)
       window.removeEventListener('keydown', onKey)
     }
-  }, [])
+  }, [pushToasts])
 
   const g = game.current
   const v = view(g)
@@ -203,91 +130,186 @@ export default function App() {
     act(g, a)
     rerender((n) => n + 1)
   }
+  const cssH = Math.round((cssW * ROOM_H) / ROOM_W)
+  const need = xpNeeded(g.level)
 
   const onCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
     const lx = ((e.clientX - r.left) / r.width) * ROOM_W
     const ly = ((e.clientY - r.top) / r.height) * ROOM_H
     if (hitsCat(g, lx, ly)) {
-      const r = pet(g)
-      if (r === 'purr') purr()
-      else if (r === 'hiss') hiss()
+      const res = pet(g)
+      if (res === 'purr') purr()
+      else if (res === 'hiss') hiss()
       rerender((n) => n + 1)
     }
   }
 
-  const cssH = Math.round((cssW * ROOM_H) / ROOM_W)
+  const takePhoto = () => {
+    canvas.current!.toBlob((blob) => {
+      if (!blob) return
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = `mallow-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+      const id = nextToast.current++
+      setToasts((cur) => [...cur, { id, text: 'Photo saved!' }])
+      setTimeout(() => setToasts((cur) => cur.filter((x) => x.id !== id)), 2200)
+    })
+  }
 
   return (
     <main className="app">
-      <header className="title">
-        <h1>Mallow</h1>
-        <p>a little silly · a little lazy · a lot of love</p>
-        <div className="corner">
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-face"><PixelIcon sprite={portrait(v.face)} scale={1} label={`Mallow looks ${v.face}`} /></span>
+          <div>
+            <h1>Mallow<span className="sub">'s Little Room</span></h1>
+            <p className="mood-line">
+              feels <b>{m.face}</b> · {m.why}
+            </p>
+          </div>
+        </div>
+        <div className="hud">
+          <div className="pill level" title={`${g.xp} / ${need} bond XP to level ${g.level + 1}`}>
+            <PixelIcon sprite={HEART} scale={2} />
+            <span className="pill-text">
+              <span className="pill-label">LV</span>
+              <b>{g.level}</b>
+            </span>
+            <span className="xp" aria-label={`Bond XP ${g.xp} of ${need}`}>
+              <span style={{ width: `${(g.xp / need) * 100}%` }} />
+            </span>
+          </div>
+          <div className="pill coins" title="Coins: earned by caring for Mallow">
+            <PixelIcon sprite={COIN} scale={2} />
+            <b key={g.coins} className="bump">{g.coins}</b>
+          </div>
           <button
+            className="round"
             onClick={() => {
               setMuted(!muted)
               setMutedState(!muted)
             }}
             aria-pressed={!muted}
+            aria-label={muted ? 'Sound is off' : 'Sound is on'}
+            title={muted ? 'Sound off' : 'Sound on'}
           >
-            sound {muted ? 'off' : 'on'}
+            <PixelIcon sprite={SPEAKER_OR_MUTE(muted)} scale={2} />
           </button>
-          <button
-            onClick={() => {
-              if (confirm('Start over with a fresh Mallow? Saved progress will be cleared.')) game.current = reset()
-            }}
-          >
-            reset
+          <button className="round" onClick={() => setModal('help')} aria-label="Help" title="Help">
+            <PixelIcon sprite={MARKS.question} scale={2} />
           </button>
         </div>
       </header>
 
       <div className="stage" ref={stage}>
-        <div className="frame">
-          <canvas
-            ref={canvas}
-            width={ROOM_W * scale}
-            height={ROOM_H * scale}
-            style={{ width: cssW, height: cssH }}
-            className="pixel scene"
-            onClick={onCanvasClick}
-            aria-label="Mallow's room. Tap Mallow to pet; don't overdo it."
-          />
+        <div className="roomwrap" style={{ width: cssW + BORDER }}>
+          <div className="frame">
+            <canvas
+              ref={canvas}
+              width={ROOM_W * scale}
+              height={ROOM_H * scale}
+              style={{ width: cssW, height: cssH }}
+              className="pixel scene"
+              onClick={onCanvasClick}
+              aria-label="Mallow's room. Tap Mallow to pet; don't overdo it."
+            />
+            <div ref={bubble} className={`speech${msg ? ' show' : ''}`} aria-live="polite">
+              {msg}
+            </div>
+          </div>
+          <div className="chips" ref={chips}>
+            <StatChip label="Hunger" value={g.stats.hunger} icon={bowlSprite(true)} color="#e59a6b" />
+            <StatChip label="Energy" value={g.stats.energy} icon={BOLT} color="#8fb8de" />
+            <StatChip label="Happy" value={g.stats.happiness} icon={HEART} color="#e88fa6" />
+            <StatChip label="Clean" value={g.stats.clean} icon={SCOOP} color="#8fc7b4" />
+          </div>
         </div>
       </div>
 
-      <section className="card" style={{ width: Math.min(cssW + BORDER, 900) }}>
-        <div className="mood-row">
-          <div className="portrait"><PixelIcon sprite={portrait(v.face)} scale={2} label={`Mallow looks ${v.face}`} /></div>
-          <div className="mood-col">
-            <p className="mood-text">
-              Mallow feels <b>{m.face}</b>
-            </p>
-            <p className={`bubble${msg ? '' : ' quiet'}`} aria-live="polite">
-              {msg || `${m.why[0].toUpperCase()}${m.why.slice(1)}. Tap Mallow to pet!`}
-            </p>
-          </div>
-        </div>
-
-        <div className="stats">
-          <Stat label="Hunger" value={g.stats.hunger} icon={bowlSprite(true)} color="#e59a6b" />
-          <Stat label="Energy" value={g.stats.energy} icon={BOLT} color="#8fb8de" />
-          <Stat label="Happiness" value={g.stats.happiness} icon={HEART} color="#e88fa6" />
-        </div>
-
-        <div className="actions">
+      <nav className="dock" aria-label="Actions">
+        <div className="dock-main">
           <button onClick={() => doAct('feed')} disabled={busy}>
-            <PixelIcon sprite={bowlSprite(true)} scale={2} /> Feed <kbd>F</kbd>
+            <PixelIcon sprite={bowlSprite(true)} scale={2} />
+            <span><b>Feed</b><small>fill the bowl</small></span>
+            <kbd>F</kbd>
           </button>
           <button onClick={() => doAct('play')} disabled={busy}>
-            <PixelIcon sprite={YARN} scale={2} /> Play <kbd>P</kbd>
+            <PixelIcon sprite={YARN} scale={2} />
+            <span><b>Play</b><small>yarn time</small></span>
+            <kbd>P</kbd>
           </button>
           <button onClick={() => doAct('sleep')} disabled={busy && !asleep}>
-            <PixelIcon sprite={MARKS.zzz} scale={2} /> {asleep ? 'Wake up' : 'Sleep'} <kbd>S</kbd>
+            <PixelIcon sprite={MARKS.zzz} scale={2} />
+            <span><b>{asleep ? 'Wake' : 'Sleep'}</b><small>{asleep ? 'rise & shine' : 'cozy nap'}</small></span>
+            <kbd>S</kbd>
+          </button>
+          <button onClick={() => doAct('clean')}>
+            <PixelIcon sprite={SCOOP} scale={2} />
+            <span><b>Clean</b><small>{g.litter ? 'scoop litter' : 'all tidy'}</small></span>
+            <kbd>C</kbd>
           </button>
         </div>
-      </section>
+        <div className="dock-side">
+          <button className="square" disabled title="Wardrobe: coming next">
+            <PixelIcon sprite={HANGER} scale={2} />
+            <small>Closet</small>
+            <i className="soon">soon</i>
+          </button>
+          <button className="square" disabled title="Shop: coming next">
+            <PixelIcon sprite={BAG} scale={2} />
+            <small>Shop</small>
+            <i className="soon">soon</i>
+          </button>
+          <button className="square" onClick={takePhoto} title="Save a photo of the room">
+            <PixelIcon sprite={CAMERA} scale={2} />
+            <small>Photo</small>
+          </button>
+        </div>
+      </nav>
+
+      <Toasts toasts={toasts} />
+
+      {modal === 'help' && (
+        <Modal title="Caring for Mallow" subtitle="a little silly · a little lazy · a lot of love" icon={portrait('happy')} onClose={() => setModal(null)}>
+          <ul className="help">
+            <li><b>Tap Mallow</b> to pet them. Gentle pets make Mallow purr. Jab too fast and you'll get a hiss.</li>
+            <li><b>Feed</b>, <b>Play</b> and <b>Sleep</b> keep hunger, happiness and energy up. They slowly drop over time.</li>
+            <li><b>Clean</b> scoops the litter box. Mallow uses it on their own, and a dirty box makes everyone grumpy.</li>
+            <li>Caring earns <b>coins</b> and <b>bond XP</b>. Every bond level gives bonus coins. Come back each day for a gift.</li>
+            <li>Shortcuts: <kbd>F</kbd> feed, <kbd>P</kbd> play, <kbd>S</kbd> sleep, <kbd>C</kbd> clean.</li>
+          </ul>
+          <div className="danger">
+            <span>Start over with a brand-new Mallow?</span>
+            <button
+              onClick={() => {
+                if (confirm('Start over? Coins, level and stats will be cleared.')) {
+                  game.current = reset()
+                  setModal(null)
+                }
+              }}
+            >
+              Reset save
+            </button>
+          </div>
+        </Modal>
+      )}
     </main>
   )
+}
+
+// speaker icon, crossed out when muted
+const MUTED: Sprite = (() => {
+  const s = { w: SPEAKER.w, h: SPEAKER.h, px: SPEAKER.px.slice() }
+  for (let y = 0; y < s.h; y++) for (let x = 5; x < s.w; x++) s.px[y * s.w + x] = 0
+  for (let i = 0; i < 4; i++) {
+    s.px[(2 + i) * s.w + 5 + i] = 1
+    s.px[(5 - i) * s.w + 5 + i] = 1
+  }
+  return s
+})()
+function SPEAKER_OR_MUTE(muted: boolean) {
+  return muted ? MUTED : SPEAKER
 }

@@ -633,3 +633,90 @@ export function portrait(face: FaceName): Sprite {
   return s
 }
 export const HEART = MARKS.heart
+
+// ============================================================================ litter box + UI icons
+export const LITTER = parse([
+  '......................',
+  '..oooooooooooooooooo..',
+  '.oNNNNNNNNNNNNNNNNNNo.',
+  'oNoooooooooooooooooooN',
+  'oNoXXxXXXXxXXXXXxXXoNo',
+  'oNoxXXXXxXXXXxXXXXXoNo',
+  'onNooooooooooooooooNno',
+  '.onNNNNNNNNNNNNNNNNno.',
+  '..onnnnnnnnnnnnnnnno..',
+  '...oooooooooooooooo...',
+])
+export const LITTER_DIRTY = parse([
+  '......................',
+  '..oooooooooooooooooo..',
+  '.oNNNNNNNNNNNNNNNNNNo.',
+  'oNoooooooooooooooooooN',
+  'oNoXXFFXXXxXXXXXFXXoNo',
+  'oNoxXXXXxXXXFFXXXXXoNo',
+  'onNooooooooooooooooNno',
+  '.onNNNNNNNNNNNNNNNNno.',
+  '..onnnnnnnnnnnnnnnno..',
+  '...oooooooooooooooo...',
+])
+export const COIN = parse([
+  '..oooo..',
+  '.oJJJJo.',
+  'oJJjjJJo',
+  'oJjJJJJo',
+  'oJjJJJJo',
+  'oJJjjJJo',
+  '.oJJJJo.',
+  '..oooo..',
+])
+export const SCOOP = parse([
+  'oooo.....',
+  'oNNNo....',
+  'oNnNNo...',
+  'oNNnNNo..',
+  '.oNNNNo..',
+  '..ooooko.',
+  '......oko',
+  '.......oo',
+])
+export const CAMERA = parse([
+  '..ooo.....',
+  '.oksko....',
+  'oooooooooo',
+  'oSSSoooSSo',
+  'oSSoswoSSo',
+  'oSSossoSSo',
+  'oSSSoooSSo',
+  'oooooooooo',
+])
+export const HANGER = parse([
+  '....oo....',
+  '...o..o...',
+  '......o...',
+  '.....o....',
+  '...ooooo..',
+  '..o.....o.',
+  '.o.......o',
+  'oooooooooo',
+])
+export const BAG = parse([
+  '..oooo..',
+  '.o....o.',
+  'oooooooo',
+  'oYYYYYYo',
+  'oYyYYyYo',
+  'oYYYYYYo',
+  'oYYYYYYo',
+  'oooooooo',
+])
+export const SPEAKER = parse([
+  '...o.....',
+  '..oo..o..',
+  'ooso.o.o.',
+  'osso..o.o',
+  'osso..o.o',
+  'ooso.o.o.',
+  '..oo..o..',
+  '...o.....',
+])
+export const LITTER_FRONT = rowsFrom(LITTER, 6) // front wall, drawn over Mallow while they use the box

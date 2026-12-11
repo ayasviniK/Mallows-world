@@ -37,12 +37,20 @@ export const PALETTE: (string | null)[] = [
   '#9cc27f', // 32 leaf light
   '#c7774f', // 33 pot
   '#a0583a', // 34 pot shade
+  // ui + litter
+  '#f2c14e', // 35 gold
+  '#c48a2c', // 36 gold shade
+  '#96bece', // 37 litter tray
+  '#6e96a8', // 38 litter tray shade
+  '#ecdebe', // 39 litter sand
+  '#d6c4a0', // 40 litter sand shade
 ]
 
 export const KEY: Record<string, number> = {
   '.': 0, o: 1, D: 2, M: 3, L: 4, C: 5, c: 6, p: 7, b: 8,
   e: 9, r: 10, R: 11, w: 12, k: 13, s: 14, S: 15, m: 16, K: 17, T: 18,
   U: 19, u: 20, V: 21, A: 22, a: 23, I: 24, F: 25, f: 26, Y: 27, y: 28, Z: 29, G: 30, g: 31, H: 32, P: 33, Q: 34,
+  J: 35, j: 36, N: 37, n: 38, X: 39, x: 40,
 }
 
 // Room colors (drawn as flat rects, not sprites).
