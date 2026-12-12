@@ -13,6 +13,9 @@ type Mode =
   | 'idle' | 'walk' | 'run' | 'eat' | 'play' | 'sleep' | 'sad' | 'hop' | 'purr' | 'hiss' | 'litter' | 'chase' | 'box' | 'zoomies' | 'mellow'
   | 'groom' | 'yawn' | 'knead' | 'spin' | 'watch' | 'mischief' | 'hack' | 'brushed'
 /** Little messes Mallow leaves around: tap them to tidy up. `at` is when it appeared (for the fall). */
+/** Sounds and particles the view should play, at a spot in room pixels. */
+export type FxKind = 'coin' | 'level' | 'meow' | 'chomp' | 'thud' | 'chirp' | 'swish' | 'tidy' | 'scoop' | 'hop' | 'pop'
+export type Fx = { kind: FxKind; x: number; y: number }
 export type Mess = { kind: 'book' | 'hairball'; x: number; at: number }
 /** Things the UI should celebrate: coins earned, bond XP, level-ups, the daily gift. */
 export type GameEvent = { kind: 'reward' | 'level' | 'gift' | 'note'; coins: number; xp: number; level?: number; text?: string }
@@ -61,6 +64,7 @@ export type Game = {
   lastDaily: string // date of the last daily gift
   petRewardAt: number // pets only pay out once in a while
   events: GameEvent[]
+  fx: Fx[]
   time: number // seconds since load, drives flashes and messages
 }
 
@@ -143,6 +147,7 @@ export function newGame(): Game {
     lastDaily: '',
     petRewardAt: -999,
     events: [],
+    fx: [],
     time: 0,
   }
 }
@@ -151,17 +156,32 @@ export function newGame(): Game {
 /** Bond XP needed to go from `level` to the next one. */
 export const xpNeeded = (level: number) => 30 + level * 20
 
+const HEAD_Y = FLOOR_Y - 30 // roughly where Mallow's head is when sitting
+
+function fx(g: Game, kind: FxKind, x = g.cat.x, y = HEAD_Y) {
+  if (g.fx.length < 20) g.fx.push({ kind, x, y })
+}
+
+/** Hand the view the sounds and particles since it last asked. */
+export function drainFx(g: Game): Fx[] {
+  const f = g.fx
+  g.fx = []
+  return f
+}
+
 function reward(g: Game, coins: number, xp: number) {
   g.coins += coins
   g.xp += xp
   g.events.push({ kind: 'reward', coins, xp })
+  if (coins > 0) fx(g, 'coin')
   while (g.xp >= xpNeeded(g.level)) {
     g.xp -= xpNeeded(g.level)
     g.level++
     g.coins += 10
     g.events.push({ kind: 'level', coins: 10, xp: 0, level: g.level })
-    for (const w of [...WEARS, ...DECOR])
-      if (w.level === g.level) g.events.push({ kind: 'note', coins: 0, xp: 0, text: `Unlocked in the closet: ${w.name}!` })
+    fx(g, 'level')
+    const unlocked = [...WEARS, ...DECOR].filter((w) => w.level === g.level).map((w) => w.name)
+    if (unlocked.length) g.events.push({ kind: 'note', coins: 0, xp: 0, text: `New in the closet & shop: ${unlocked.join(', ')}!` })
   }
 }
 
@@ -390,6 +410,7 @@ export function tick(g: Game, dt: number) {
       s.happiness = clamp(s.happiness + m.happiness * k)
       s.energy = clamp(s.energy + m.energy * k)
       s.clean = clamp(s.clean + m.clean * k)
+      if (Math.floor(c.modeT * 2) !== Math.floor((c.modeT - dt) * 2)) fx(g, 'chomp', c.x, FLOOR_Y - 8)
       if (c.modeT >= m.food.eatTime) finishMeal(g, m)
       break
     }
@@ -422,6 +443,7 @@ export function tick(g: Game, dt: number) {
       }
       break
     case 'hop':
+      if (c.modeT - dt <= 0) fx(g, 'hop', c.x, FLOOR_Y)
       if (c.modeT >= HOP_TIME) {
         if (g.chase) setMode(g, 'chase')
         else {
@@ -491,6 +513,7 @@ export function tick(g: Game, dt: number) {
     case 'watch':
       s.happiness = clamp(s.happiness + (6 / WATCH_TIME) * dt)
       if (c.modeT >= 2 && c.modeT - dt < 2) say(g, 'Ek-ek-ek! Mallow chatters at the birds.')
+      if (!isNight() && Math.floor(c.modeT / 1.7) !== Math.floor((c.modeT - dt) / 1.7)) fx(g, 'chirp', WINDOW_X, 40)
       if (c.modeT >= WATCH_TIME) {
         reward(g, 0, 2)
         arrive(g)
@@ -499,8 +522,11 @@ export function tick(g: Game, dt: number) {
     case 'mischief': {
       // look up at the shelf… hop… and a book comes down
       const fall = MISCHIEF_HOP + HOP_TIME / 2
-      if (c.modeT >= fall && c.modeT - dt < fall && !g.messes.some((m) => m.kind === 'book'))
+      if (c.modeT >= fall && c.modeT - dt < fall && !g.messes.some((m) => m.kind === 'book')) {
         g.messes.push({ kind: 'book', x: SHELF_X + 2, at: g.time })
+        fx(g, 'thud', SHELF_X + 2, FLOOR_Y)
+      }
+      if (c.modeT >= MISCHIEF_HOP && c.modeT - dt < MISCHIEF_HOP) fx(g, 'hop', c.x, FLOOR_Y)
       if (c.modeT >= MISCHIEF_HOP + HOP_TIME + 0.6) {
         flash(g, 'blep', 3)
         say(g, 'Oops, a book fell. Mallow is not sorry. (Tap it to tidy up.)', 3.5)
@@ -510,14 +536,18 @@ export function tick(g: Game, dt: number) {
     }
     case 'hack':
       if (c.modeT >= HACK_TIME) {
-        if (!g.messes.some((m) => m.kind === 'hairball'))
-          g.messes.push({ kind: 'hairball', x: Math.max(MIN_X, Math.min(MAX_X, c.x + 16)), at: g.time })
+        if (!g.messes.some((m) => m.kind === 'hairball')) {
+          const x = Math.max(MIN_X, Math.min(MAX_X, c.x + 16))
+          g.messes.push({ kind: 'hairball', x, at: g.time })
+          fx(g, 'pop', x, FLOOR_Y)
+        }
         say(g, 'Hrk… a hairball. Brushing Mallow helps! (Tap it to clean up.)', 3.5)
         flash(g, 'grumpy', 2)
         arrive(g)
       }
       break
     case 'brushed':
+      if (Math.floor(c.modeT / 0.63) !== Math.floor((c.modeT - dt) / 0.63)) fx(g, 'swish', c.x - 6, FLOOR_Y - 14)
       s.clean = clamp(s.clean + (22 / BRUSH_TIME) * dt)
       s.happiness = clamp(s.happiness + (6 / BRUSH_TIME) * dt)
       if (c.modeT >= BRUSH_TIME) {
@@ -564,6 +594,7 @@ export function tick(g: Game, dt: number) {
         // meow for attention, saying (sort of) what's wrong
         c.nextMeow = g.time + rand(20, 32)
         flash(g, 'meow', 2, 'note')
+        fx(g, 'meow')
         say(g, needs(g)!)
       } else if (c.modeT >= c.idleFor && g.owned.includes('box') && Math.random() < 0.15) {
         goTo(g, SPOTS.box, 'box') // if it fits, Mallow sits
@@ -626,6 +657,7 @@ export function act(g: Game, a: Action) {
     if (g.litter === 0 && s.clean > 90) return say(g, 'Everything is already spotless!')
     const wasDirty = g.litter > 0
     g.litter = 0
+    fx(g, 'scoop', SPOTS.litter, FLOOR_Y - 12)
     s.clean = clamp(s.clean + 35)
     reward(g, wasDirty ? 3 : 0, 5)
     if (g.cat.mode === 'idle') flash(g, 'happy', 1.5, 'sparkle')
@@ -681,6 +713,7 @@ export function tidy(g: Game, i: number) {
   const m = g.messes[i]
   if (!m) return
   g.messes.splice(i, 1)
+  fx(g, 'tidy', m.x, FLOOR_Y - 2)
   reward(g, 1, 2)
   if (m.kind === 'hairball') g.stats.clean = clamp(g.stats.clean + 4)
   say(g, m.kind === 'book' ? 'Book back on the shelf.' : 'Hairball cleaned up. Ew.')

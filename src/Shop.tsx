@@ -44,7 +44,7 @@ function Preview({ game, decor }: { game: Game; decor: Decor }) {
     const ctx = ref.current!.getContext('2d')!
     let raf = 0
     const draw = () => {
-      drawScene(ctx, { ...game, decor }, 2)
+      drawScene(ctx, { ...game, decor }, 2, false)
       raf = requestAnimationFrame(draw)
     }
     raf = requestAnimationFrame(draw)

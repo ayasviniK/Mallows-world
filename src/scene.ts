@@ -7,7 +7,7 @@ import { ROOM } from './palette'
 import {
   BOX, BOX_FRONT, LITTER, ROOM_H, RUG, SHELF_Y, TOY_MOUSE, WINDOW, YARN, bedPos, bowlPos, bowlSprite, boxPos, isNight, litterPos, mousePos, roomCanvas, yarnPos,
 } from './room'
-import { FLOOR_Y, ROOM_W, inLitterBox, view, type Game, type Mess } from './game'
+import { FLOOR_Y, ROOM_W, inLitterBox, view, type Fx, type Game, type Mess } from './game'
 
 const FW = 44
 const FH = 32 + PAD // frames have headroom for hats
@@ -23,7 +23,8 @@ function catBox(g: Game) {
 
 const frameIndex = (v: ReturnType<typeof view>) => Math.floor(v.t * animFps(v.anim))
 
-export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
+/** `live` is the main room; previews skip the particles (they belong to the real room). */
+export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number, live = true) {
   ctx.imageSmoothingEnabled = false
   const bookDown = g.messes.some((m) => m.kind === 'book')
   ctx.drawImage(roomCanvas(g.decor, bookDown), 0, 0, ROOM_W * S, ROOM_H * S)
@@ -104,6 +105,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
     drawSprite(ctx, BRUSH, (left + 4 + stroke) * S, (top + PAD + 20) * S, S)
   }
 
+  if (live) drawParticles(ctx, S)
+
   const markName = v.mark ?? animMark(v.anim)
   if (markName && !inBox) {
     const m = MARKS[markName]
@@ -113,6 +116,82 @@ export function drawScene(ctx: CanvasRenderingContext2D, g: Game, S: number) {
     const bob = Math.floor(g.time * 2) % 2
     const x = v.flip ? FW - mx - m.w : mx
     drawSprite(ctx, m, (left + x) * S, (top + h.y - (v.anim === 'sleep' ? 9 : 4) - bob) * S, S)
+  }
+}
+
+// ---- particles: chunky pixels that fly, fall and blink out
+type Particle = { x: number; y: number; vx: number; vy: number; grav: number; life: number; t: number; color: string; size: number }
+let particles: Particle[] = []
+let lastT = 0
+const rnd = (a: number, b: number) => a + Math.random() * (b - a)
+const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)]
+const GOLD = ['#f2c14e', '#ffe08a', '#fff6d0']
+const SPARK = ['#ffffff', '#fff6d0', '#ffd1dc']
+const CONFETTI = ['#e8879c', '#f2c14e', '#8fc7b4', '#8e7cc3', '#7fb6e0', '#ffffff']
+const DUST = ['#d9c3a5', '#e8d8c0', '#c9b08e']
+const FUR = ['#ffffff', '#ece4dc', '#9a8f8c']
+
+function add(n: number, at: Fx, o: Partial<Particle> & { spread?: number; up?: [number, number]; side?: number; colors: string[] }) {
+  for (let i = 0; i < n; i++)
+    particles.push({
+      x: at.x + rnd(-(o.spread ?? 3), o.spread ?? 3),
+      y: at.y + rnd(-2, 2),
+      vx: rnd(-(o.side ?? 20), o.side ?? 20),
+      vy: -rnd(...(o.up ?? [10, 30])),
+      grav: o.grav ?? 60,
+      life: (o.life ?? 0.8) * rnd(0.7, 1.2),
+      t: o.t ?? 0,
+      color: pick(o.colors),
+      size: o.size ?? 1,
+    })
+}
+
+/** Start the particles for an effect (sounds are played by the caller). */
+const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+export function spawnFx(f: Fx) {
+  if (calm) return
+  if (particles.length > 300) particles = particles.slice(-200)
+  switch (f.kind) {
+    case 'coin':
+      return add(7, f, { colors: GOLD, up: [25, 45], side: 18, grav: 70, life: 0.7 })
+    case 'level':
+      // confetti rains down over the whole room
+      for (let i = 0; i < 60; i++)
+        add(1, { kind: f.kind, x: rnd(4, ROOM_W - 4), y: rnd(-20, 40) }, {
+          colors: CONFETTI, up: [-20, 0], side: 12, grav: 25, life: 2.6, size: Math.random() < 0.6 ? 2 : 1, spread: 0,
+        })
+      return
+    case 'chomp':
+      return add(3, f, { colors: ['#c98a5c', '#e3b85c', '#a0583a'], up: [15, 30], side: 25, grav: 120, life: 0.45, spread: 6 })
+    case 'thud':
+      return add(10, f, { colors: DUST, up: [3, 12], side: 30, grav: 10, life: 0.7, spread: 5, t: -0.38 })
+    case 'swish':
+      return add(3, f, { colors: FUR, up: [6, 14], side: 8, grav: -4, life: 1.3, spread: 8 })
+    case 'tidy':
+      return add(9, f, { colors: SPARK, up: [15, 40], side: 30, grav: 40, life: 0.7, spread: 4 })
+    case 'scoop':
+      return add(10, f, { colors: ['#ffffff', '#cee4ec', '#96bece'], up: [20, 45], side: 25, grav: 60, life: 0.8, spread: 8 })
+    case 'hop':
+      return add(5, f, { colors: DUST, up: [2, 8], side: 25, grav: 10, life: 0.45, spread: 8 })
+    case 'pop':
+      return add(4, f, { colors: ['#9a8f8c', '#6d6260'], up: [10, 25], side: 15, grav: 90, life: 0.5 })
+  }
+}
+
+function drawParticles(ctx: CanvasRenderingContext2D, S: number) {
+  const now = performance.now() / 1000
+  const dt = Math.min(0.1, Math.max(0, now - (lastT || now)))
+  lastT = now
+  particles = particles.filter((p) => (p.t += dt) < p.life)
+  for (const p of particles) {
+    if (p.t < 0) continue // still waiting (the book hasn't landed yet)
+    p.vy += p.grav * dt
+    p.x += p.vx * dt
+    p.y += p.vy * dt
+    if (p.t > p.life * 0.75 && Math.floor(p.t * 20) % 2) continue // blink out
+    ctx.fillStyle = p.color
+    ctx.fillRect(Math.round(p.x) * S, Math.round(p.y) * S, p.size * S, p.size * S)
   }
 }
 

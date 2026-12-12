@@ -7,13 +7,13 @@ import { Closet } from './Closet'
 import { Shop } from './Shop'
 import { dressedPortrait } from './outfits'
 import { toyById } from './toys'
-import { ROOM_H, ROOM_W, bubbleAnchor, drawScene, hitsCat, messAt } from './scene'
+import { ROOM_H, ROOM_W, bubbleAnchor, drawScene, hitsCat, messAt, spawnFx } from './scene'
 import { Care } from './Care'
 import {
-  act, aim, brush, buyToy, drainEvents, endChase, isAsleep, isBusy, load, message, mood, pet, play, reset, save, serve, tick, tidy, view, xpNeeded,
+  act, aim, brush, buyToy, drainEvents, drainFx, endChase, isAsleep, isBusy, load, message, mood, pet, play, reset, save, serve, tick, tidy, view, xpNeeded,
   type Action, type Game, type GameEvent,
 } from './game'
-import { hiss, isMuted, purr, setMuted } from './sound'
+import { hiss, isMuted, purr, setMuted, sfx } from './sound'
 import { Modal, PixelIcon, StatChip, Toasts, type Toast } from './ui'
 
 const BORDER = 8 // room frame border, both sides
@@ -80,6 +80,10 @@ export default function App() {
       const dt = Math.max(0, (t - last) / 1000)
       last = t
       tick(game.current, dt)
+      for (const f of drainFx(game.current)) {
+        spawnFx(f)
+        sfx(f.kind)
+      }
       drawScene(ctx, game.current, scale)
       const b = bubble.current
       if (b) {
@@ -125,15 +129,22 @@ export default function App() {
         rerender((n) => n + 1)
       }
     }
+    // a soft click for every button
+    const onClick = (e: MouseEvent) => {
+      const b = (e.target as Element | null)?.closest('button')
+      if (b && !b.disabled) sfx('tap')
+    }
     window.addEventListener('beforeunload', flush)
     document.addEventListener('visibilitychange', onVis)
     window.addEventListener('keydown', onKey)
+    document.addEventListener('click', onClick, true)
     return () => {
       clearInterval(ui)
       clearInterval(autosave)
       window.removeEventListener('beforeunload', flush)
       document.removeEventListener('visibilitychange', onVis)
       window.removeEventListener('keydown', onKey)
+      document.removeEventListener('click', onClick, true)
     }
   }, [pushToasts])
 
@@ -211,7 +222,7 @@ export default function App() {
             <PixelIcon sprite={HEART} scale={2} />
             <span className="pill-text">
               <span className="pill-label">LV</span>
-              <b>{g.level}</b>
+              <b key={g.level} className="bump">{g.level}</b>
             </span>
             <span className="xp" aria-label={`Bond XP ${g.xp} of ${need}`}>
               <span style={{ width: `${(g.xp / need) * 100}%` }} />
