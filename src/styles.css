@@ -473,3 +473,10 @@ kbd {
 /* the #sprites review page is the one place that may scroll */
 body:has(.showcase) { overflow: auto; }
 .app.showcase { height: auto; grid-template-rows: none; justify-items: center; user-select: auto; }
+
+/* Highlight moved by the game console's d-pad (only when played inside the portfolio) */
+.console-focus {
+  outline: 3px solid #ffd166 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px rgb(255 209 102 / 0.35) !important;
+}

@@ -15,6 +15,8 @@ import {
 } from './game'
 import { hiss, isMuted, purr, setMuted, sfx } from './sound'
 import { Modal, PixelIcon, StatChip, Toasts, type Toast } from './ui'
+import { connectConsole, type ConsoleButton } from './consoleBridge'
+import * as consoleNav from './consoleNav'
 
 const BORDER = 8 // room frame border, both sides
 
@@ -31,6 +33,14 @@ function fit(w: number, h: number) {
 
 type Key = Action | 'kitchen' | 'toys' | 'closet' | 'shop' | 'care' | 'brush'
 const KEYS: Record<string, Key> = { f: 'kitchen', p: 'toys', s: 'sleep', c: 'care', b: 'brush', w: 'closet', d: 'shop' }
+
+// What the buttons do when Mallow is played on the portfolio's game console
+const CONSOLE_CONTROLS: [string, string][] = [
+  ['◀▶▲▼', 'Choose (or steer a toy)'],
+  ['A', 'Press / pet Mallow'],
+  ['B', 'Back'],
+]
+const AIM_SPEED = ROOM_W / 1.4 // room pixels a second while a direction is held
 
 function toastsFor(e: GameEvent): Omit<Toast, 'id'>[] {
   if (e.kind === 'note') return [{ text: e.text ?? '', coins: e.coins || undefined, big: !e.coins }]
@@ -96,6 +106,67 @@ export default function App() {
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
   }, [scale])
+
+  // Console buttons: the d-pad moves a highlight between buttons (or steers the laser or
+  // feather in a chase), A presses the highlighted button or pets Mallow, B goes back.
+  useEffect(() => {
+    const held = new Set<ConsoleButton>()
+    let raf = 0
+    let last = 0
+    const steer = (t: number) => {
+      const g = game.current
+      const ch = g.chase
+      if (!ch) return
+      const dt = last ? Math.min(0.05, (t - last) / 1000) : 0
+      last = t
+      const dx = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0)
+      const dy = (held.has('down') ? 1 : 0) - (held.has('up') ? 1 : 0)
+      if (dx || dy) {
+        const x = Math.min(ROOM_W - 4, Math.max(4, ch.x + dx * AIM_SPEED * dt))
+        const y = Math.min(ROOM_H - 4, Math.max(4, ch.y + dy * AIM_SPEED * dt))
+        aim(g, x, y)
+        raf = requestAnimationFrame(steer)
+      } else {
+        raf = 0
+      }
+    }
+    const disconnect = connectConsole(
+      (button, pressed) => {
+        if (pressed) held.add(button)
+        else held.delete(button)
+        if (!pressed) return
+        const g = game.current
+        const dir = button === 'up' || button === 'down' || button === 'left' || button === 'right'
+        if (g.chase) {
+          if (dir && !raf) {
+            last = 0
+            raf = requestAnimationFrame(steer)
+          } else if (button === 'b') endChase(g)
+          return
+        }
+        if (dir) consoleNav.move(button, '.dock-main button')
+        else if (button === 'a') {
+          if (!consoleNav.press()) {
+            const res = pet(g)
+            if (res === 'purr') purr()
+            else if (res === 'hiss') hiss()
+          }
+        } else if (button === 'b') {
+          const close = document.querySelector<HTMLButtonElement>('[aria-modal="true"] .modal-close')
+          if (close) close.click()
+          else consoleNav.clearHighlight()
+        }
+        rerender((n) => n + 1)
+      },
+      CONSOLE_CONTROLS,
+      // Escape closes Mallow's own windows and ends a chase; only pass it up otherwise
+      (key) => key === 'Escape' && (!!game.current.chase || !!document.querySelector('.backdrop')),
+    )
+    return () => {
+      disconnect()
+      cancelAnimationFrame(raf)
+    }
+  }, [])
 
   const pushToasts = useCallback((events: GameEvent[]) => {
     const fresh = events.flatMap(toastsFor).map((t) => ({ ...t, id: nextToast.current++ }))
